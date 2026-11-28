@@ -12,7 +12,7 @@ from .glm_accounting_proxy import GLMAccountingProxy, GLMUsageMeter
 
 class ClaudeCodeSolverAgent:
     def __init__(self, output_dir: Path, sandbox: Any, *, timeout_seconds: int,
-                 max_budget_usd: float, max_turns: int = 32,
+                 max_budget_usd: float, max_turns: int | None = None,
                  progress: Callable[[dict[str, Any]], None] | None = None):
         self.output_dir = output_dir
         self.sandbox = sandbox
@@ -31,7 +31,7 @@ class ClaudeCodeSolverAgent:
                 TextBlock, ToolUseBlock, create_sdk_mcp_server, tool,
             )
         except ImportError as exc:
-            raise RuntimeError("install Claude Code support with: python -m pip install -e '.[stage-k]'") from exc
+            raise RuntimeError("install Claude Code support with: python -m pip install -e '.[stage-j]'") from exc
 
         started = time.monotonic()
         calls = 0
@@ -77,7 +77,7 @@ class ClaudeCodeSolverAgent:
         server = create_sdk_mcp_server(name="taskforge_solver", version="1.0.0", tools=[code_exec, finish_tool, abandon_tool])
         result_data: dict[str, Any] = {}
         upstream, api_key = glm_upstream_config()
-        meter = GLMUsageMeter(max_cost_usd=self.max_budget_usd)
+        meter = GLMUsageMeter(max_cost_usd=self.max_budget_usd, phase="solver")
         proxy = GLMAccountingProxy(upstream, api_key, meter)
         try:
             sandbox_info = self.sandbox.start()
@@ -90,7 +90,7 @@ class ClaudeCodeSolverAgent:
                     allowed_tools=["mcp__taskforge_solver__code_exec", "mcp__taskforge_solver__finish", "mcp__taskforge_solver__abandon"],
                     permission_mode="dontAsk", setting_sources=[], strict_mcp_config=True,
                     max_turns=self.max_turns, max_budget_usd=None,
-                    env=glm_claude_code_env(proxy_url=proxy.base_url, max_output_tokens=32_000),
+                    env=glm_claude_code_env(proxy_url=proxy.base_url, max_output_tokens=64_000),
                 )
                 async def drive_agent() -> None:
                     nonlocal error, result_data

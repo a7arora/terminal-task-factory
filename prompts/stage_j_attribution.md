@@ -5,7 +5,7 @@ You are an independent coding-task failure attribution reviewer. The deliverable
 - `Rubric`: the criterion conflicts with source files, misreads the request, is too strict or ambiguous, admits incompatible readings, or fails to prevent a loophole that undermines what the benchmark intends to measure.
 - `Task`: the request and reference files contradict each other or the request requires content that the files do not provide, making the task unsatisfiable or unfair.
 
-Use multiple labels when causes overlap. An item is repairable if its labels include `Rubric` or `Task`, even when it also has `Agent`. Do not propose repairs; Stage 6 handles them.
+Use multiple labels when causes overlap. An item is repairable if its labels include `Rubric` or `Task`, even when it also has `Agent`. Do not propose repairs; the Stage J repair agent handles them.
 
 # Task request
 {TASK_PROMPT}

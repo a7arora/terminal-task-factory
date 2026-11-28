@@ -6,7 +6,7 @@ You are an independent coding agent. Complete the task using only the request, t
 
 You are in an isolated Linux Docker container. The working directory is `/workspace`. The available software is whatever is present in this task's Stage J runtime image; inspect it before assuming a dependency or system tool is available. The container has no network access. Every `code_exec` call runs as a fresh shell command: files persist, but shell state, environment variables, and the current directory do not. Use absolute paths, or include `cd /workspace/...` in the same command.
 
-Each `code_exec` command is terminated after 10 minutes. Your total wall-clock limit for this task is 8 hours. Keep commands bounded and save intermediate results to disk.
+Each `code_exec` command is terminated after 10 minutes. Your wall-clock limit for this solve attempt is 1 hour. Keep commands bounded and save intermediate results to disk.
 
 ## Reference files
 

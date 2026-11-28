@@ -1,4 +1,4 @@
-"""Sequential A-G-I-K question campaign with live progress and a CSV index."""
+"""Sequential A-G-I-J question campaign with live progress and a CSV index."""
 from __future__ import annotations
 
 import csv
@@ -8,13 +8,13 @@ from pathlib import Path
 from typing import Any, Callable
 
 from .stage_i import run_stage_i
-from .stage_k import run_stage_k
+from .stage_j import run_stage_j
 from .workflow_abcdefg import run_stage_abcdefg
 
 CSV_FIELDS = [
     "candidate_id", "question_id", "seed", "task_id", "title", "category", "subcategory",
-    "failed_stage", "stage_i_status", "stage_k_status", "glm_solved", "benchmark_retained",
-    "unresolved_rubric_task_defects", "task_directory", "stage_k_report", "error",
+    "failed_stage", "stage_i_status", "stage_j_status", "glm_solved", "benchmark_retained",
+    "unresolved_rubric_task_defects", "task_directory", "stage_j_report", "error",
 ]
 
 
@@ -124,8 +124,8 @@ async def run_stage_full(
             stage_i_status = json.loads((candidate_root / "stage-i" / "status.json").read_text(encoding="utf-8"))
             row["stage_i_status"] = stage_i_status.get("status", "unknown")
             row.update({key: spec.get(key, "") for key in ("title", "category", "subcategory")})
-            if stage_i_status.get("status") != "implementation_generated_unverified":
-                row["error"] = "Stage I did not produce a ready package"
+            if stage_i_status.get("status") != "implementation_verified":
+                row["error"] = "Stage I did not produce a verified package"
                 rows.append(row)
                 _write_candidate_summary(candidate_root, row)
                 _write_csv(csv_path, rows)
@@ -135,17 +135,17 @@ async def run_stage_full(
 
             package_manifest = json.loads((candidate_root / "stage-i" / "task-package" / "manifest.json").read_text(encoding="utf-8"))
             row["task_id"] = package_manifest.get("task_id", "")
-            scoped({"stage": "I", "state": "completed", "message": "task package generated; moving to Stage J/K"})
-            stage_label = "J/K"
-            stage_k_output = candidate_root / "stage-k"
-            report_path = run_stage_k(candidate_root / "stage-i", stage_k_output, lineage_path, progress=scoped)
-            stage_k_report = json.loads(report_path.read_text(encoding="utf-8"))
+            scoped({"stage": "I", "state": "completed", "message": "task package generated and verified; moving to Stage J"})
+            stage_label = "J"
+            stage_j_output = candidate_root / "stage-j"
+            report_path = run_stage_j(candidate_root / "stage-i", stage_j_output, lineage_path, progress=scoped)
+            stage_j_report = json.loads(report_path.read_text(encoding="utf-8"))
             row.update({
-                "stage_k_status": stage_k_report.get("status", "unknown"),
-                "glm_solved": stage_k_report.get("glm_solved", ""),
-                "benchmark_retained": stage_k_report.get("benchmark_retained", False),
-                "stage_k_report": str(report_path.resolve()),
-                "unresolved_rubric_task_defects": stage_k_report.get("unresolved_defect_count", ""),
+                "stage_j_status": stage_j_report.get("status", "unknown"),
+                "glm_solved": stage_j_report.get("glm_solved", ""),
+                "benchmark_retained": stage_j_report.get("benchmark_retained", False),
+                "stage_j_report": str(report_path.resolve()),
+                "unresolved_rubric_task_defects": stage_j_report.get("unresolved_defect_count", ""),
             })
             if row["benchmark_retained"]:
                 row["question_id"] = question_id
@@ -154,19 +154,19 @@ async def run_stage_full(
             _write_candidate_summary(candidate_root, row)
             _write_csv(csv_path, rows)
             scoped({"stage": "candidate", "state": "completed" if row["benchmark_retained"] else "rejected",
-                    "message": f"{candidate_id}: {stage_k_report.get('status')}; glm_solved={row['glm_solved']}; retained={row['benchmark_retained']}",
+                    "message": f"{candidate_id}: {stage_j_report.get('status')}; glm_solved={row['glm_solved']}; retained={row['benchmark_retained']}",
                     "artifact": str(report_path)})
         except Exception as exc:
             row["failed_stage"] = current.get("stage", stage_label)
-            row["stage_k_status"] = "failed" if stage_label == "J/K" else "not_reached"
+            row["stage_j_status"] = "failed" if stage_label == "J" else "not_reached"
             row["error"] = f"{type(exc).__name__}: {exc}"
             rows.append(row)
             _write_candidate_summary(candidate_root, row)
             _write_csv(csv_path, rows)
             scoped({"stage": stage_label, "state": "failed", "message": row["error"]})
             # Generation failures can be skipped like the existing bounded candidate campaign.
-            # A Stage K runtime failure is likely credentials/infrastructure, so pause the batch.
-            if stage_label == "J/K":
+            # A Stage J runtime failure is likely credentials/infrastructure, so pause the batch.
+            if stage_label == "J":
                 stopped_on_runtime_error = True
                 break
 

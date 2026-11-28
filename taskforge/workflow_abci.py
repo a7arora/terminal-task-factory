@@ -1,4 +1,4 @@
-"""A-G-I campaign: produce a requested number of unverified task packages."""
+"""A-G-I campaign: produce a requested number of verified task packages."""
 # Reconstructed from preserved bytecode and the corresponding persisted run artifacts.
 from __future__ import annotations
 
@@ -90,7 +90,7 @@ async def run_stage_abci(
             "stage_i_status": result_status["status"],
             "stage_i_result": str(result_path),
         })
-        if result_status["status"] == "implementation_generated_unverified":
+        if result_status["status"] == "implementation_verified":
             packages.append(result_path)
         _write_json(output_root / "campaign-status.json", {
             "status": "completed" if len(packages) >= count else "in_progress",

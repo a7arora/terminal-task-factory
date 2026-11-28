@@ -9,7 +9,7 @@ dependencies = ["python-dotenv>=1.0"]
 stage-b = ["anthropic>=0.50", "mcp>=1.28,<2"]
 stage-i = ["certifi>=2025.1.31", "claude-agent-sdk>=0.2.140"]
 stage-i-claude = ["claude-agent-sdk>=0.2.140"]
-stage-k = ["anthropic>=0.50", "claude-agent-sdk>=0.2.140"]
+stage-j = ["anthropic>=0.50", "claude-agent-sdk>=0.2.140"]
 
 [project.scripts]
 taskforge = "taskforge.cli:main"

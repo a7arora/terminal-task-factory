@@ -15,7 +15,6 @@ from .stage_f import StageFSpecValidationError
 from .stage_g import StageGReviewValidationError
 from .stage_i import run_stage_i
 from .stage_j import run_stage_j
-from .stage_k import run_stage_k
 from .progress import ProgressReporter
 from .workflow import run_stage_abcd
 from .workflow_abci import run_stage_abci
@@ -40,16 +39,14 @@ def main() -> None:
     parser.add_argument("--stage-abcdefg", action="store_true", help="run the full A-G topic, idea, review, preflight, specification, and review workflow")
     parser.add_argument("--stage-efg", action="store_true", help="run repository preflight E, spec drafting F, and independent review G for an accepted idea")
     parser.add_argument("--stage-i", action="store_true", help="implement a task package with Claude Code + GLM (default), direct GLM, or Claude backup")
-    parser.add_argument("--stage-j", action="store_true", help="build and verify a Stage I task package in an isolated offline Docker container")
-    parser.add_argument("--stage-k", action="store_true", help="run Claude Code + GLM-5.3-Flash solver and Claude curation for up to four verification rounds")
+    parser.add_argument("--stage-j", action="store_true", help="run Claude Code + GLM solver and curation on a Stage I-verified task package")
     parser.add_argument("--stage-abci", action="store_true", help="run A-G and then package implementation I, skipping the deferred Stage H calibrator")
-    parser.add_argument("--stage-full", action="store_true", help="create a batch of questions end-to-end through A-G, I, J, and K with live terminal progress")
+    parser.add_argument("--stage-full", action="store_true", help="create a batch of questions end-to-end through A-G, I verification, and J solver/curation with live progress")
     parser.add_argument("--spec", type=Path, help="Stage G task-spec.json for --stage-i")
     parser.add_argument("--approval-status", type=Path, help="Stage G status.json allowing the spec to proceed to Stage I")
     parser.add_argument("--stage-i-output", type=Path, help="new directory for Stage I artifacts and generated task package")
-    parser.add_argument("--stage-j-output", type=Path, help="directory for Stage J verification artifacts; defaults to <stage-i-output>/stage-j")
-    parser.add_argument("--stage-k-output", type=Path, help="directory for Stage K execution and curation artifacts; defaults to <stage-i-output>/stage-k")
-    parser.add_argument("--lineage-memory", type=Path, help="optional shared JSON lineage-memory file for Stage K")
+    parser.add_argument("--stage-j-output", type=Path, help="directory for Stage J execution and curation artifacts; defaults to <stage-i-output>/stage-j")
+    parser.add_argument("--lineage-memory", type=Path, help="optional shared JSON lineage-memory file for Stage J")
     parser.add_argument("--max-i-candidates", type=int, default=25, help="maximum fresh Stage G-cleared candidates to try for --stage-abci")
     parser.add_argument("--max-candidates", type=int, default=25, help="maximum end-to-end candidate tasks to try for --stage-full")
     parser.add_argument("--hide-artifacts", action="store_true", help="show stage progress without printing idea/spec artifact contents")
@@ -72,9 +69,9 @@ def main() -> None:
     distribution = load_distribution(distribution_path)
 
     if args.stage_full:
-        incompatible = args.stage_k or args.stage_j or args.stage_i or args.stage_efg or args.stage_abcdefg or args.stage_abcd or args.stage_a or args.stage_b or args.stage_abci
+        incompatible = args.stage_j or args.stage_i or args.stage_efg or args.stage_abcdefg or args.stage_abcd or args.stage_a or args.stage_b or args.stage_abci
         if incompatible:
-            parser.error("--stage-full is a complete A-G-I-J-K campaign; do not combine it with another stage workflow")
+            parser.error("--stage-full is a complete A-G-I-J campaign; do not combine it with another stage workflow")
         if args.mcp_config is None or not args.mcp_config.is_file():
             parser.error("--stage-full requires an existing --mcp-config")
         if args.baseline_config is not None and not args.baseline_config.is_file():
@@ -102,24 +99,11 @@ def main() -> None:
             raise SystemExit(1)
         return
 
-    if args.stage_k:
-        incompatible = args.stage_j or args.stage_i or args.stage_efg or args.stage_abcdefg or args.stage_abcd or args.stage_a or args.stage_b or args.stage_abci
-        if incompatible:
-            parser.error("--stage-k runs independently; do not combine it with another stage workflow")
-        if args.stage_i_output is None:
-            parser.error("--stage-k requires --stage-i-output pointing to a completed Stage I output")
-        report_path = run_stage_k(args.stage_i_output, args.stage_k_output, args.lineage_memory)
-        report = json.loads(report_path.read_text(encoding="utf-8"))
-        print(f"Stage K {report['status']}: {report_path}")
-        if report["status"] in {"failed", "discarded", "unsolved"}:
-            raise SystemExit(1)
-        return
-
     if args.stage_j:
         if args.stage_i or args.stage_efg or args.stage_abcdefg or args.stage_abcd or args.stage_a or args.stage_b or args.stage_abci:
             parser.error("--stage-j runs independently; do not combine it with another stage workflow")
         if args.stage_i_output is None:
-            parser.error("--stage-j requires --stage-i-output pointing to a completed Stage I output")
+            parser.error("--stage-j requires --stage-i-output pointing to a verified Stage I output")
         report_path = run_stage_j(args.stage_i_output, args.stage_j_output)
         report = json.loads(report_path.read_text(encoding="utf-8"))
         print(f"Stage J {report['status']}: {report_path}")

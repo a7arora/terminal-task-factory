@@ -2,7 +2,9 @@
 
 This repository contains a weighted mixed-family task generator and a staged workflow for proposing, reviewing, specifying, implementing, and verifying terminal-agent tasks. The topic sampler draws categories and subcategories from `config/terminal-bench-4.0.0-topic-distribution.json` using a reproducible seed.
 
-The pipeline stages are:
+The current pipeline is an orchestrated agent workflow. Model-driven roles handle bounded generation, review, implementation, solving, and reflection tasks; Python code owns schemas, package contracts, budgets, statuses, and deterministic checks.
+
+The current stage map is:
 
 - **A:** weighted category/subcategory draw.
 - **B:** idea generation using the reference-task and GitHub MCP servers.
@@ -11,10 +13,19 @@ The pipeline stages are:
 - **E:** pinned-repository baseline preflight.
 - **F:** task-specification drafting.
 - **G:** independent specification review, with up to three reviewer rounds.
-- **H:** benchmark-value calibration; deferred.
-- **I:** initial task-package implementation from a Stage G-cleared spec.
-- **J:** offline Docker build and verification of an I package.
-- **K:** isolated GLM solving, Claude scoring/reflection/attribution, and up to four verification rounds (with repairs after rounds 1-3).
+- **H:** benchmark-value calibration; deferred and not implemented.
+- **I:** implement and verify a task package from a Stage G spec. This includes static package checks, isolated Docker verification, bounded repair when needed, and a final verification gate.
+- **J:** run a GLM solver on a verified Stage I package, score with the package's deterministic grader, use Claude for reflection and failure attribution, and allow bounded repair/solve rounds. The former Stage K solver/curation work has been consolidated into Stage J.
+
+Stages A-G and I have been exercised in end-to-end campaign runs. Stage I has produced packages that passed its automated verification gate, while other runs have remained unverified when infrastructure or package checks did not complete. Stage J is the current development focus; do not treat the overall benchmark-generation-and-curation loop as fully validated. Stage H remains deferred.
+
+Examples of generated packages in the workspace include:
+
+- **Zero-Downtime Reload for a Prefork TCP Daemon** — a systems task about safely reloading a prefork server; its Stage I run is marked `implementation_verified` in `stage_abci_pipeline_check_20261128_0100`.
+- **Pass@k Leaderboard Audit for Two Code-Generation Models** — a benchmark-analysis task. An earlier Stage I run was blocked when Docker was unavailable; the later `stage-i-run-20261121-rerun2` is marked `implementation_verified`.
+- **Rolling KV-Cache Sliding-Window Decoding in a Pure C Llama Runtime** — a systems/ML-inference task; the available Stage I output is marked `implementation_generated_unverified` in `stage_abci_two_tasks_20261128`.
+
+These examples show the range of task ideas the pipeline can package, not a claim that every generated task is benchmark-ready. Stage I's automated verification checks package and runtime behavior; domain correctness, novelty, difficulty, and benchmark value still need further evaluation.
 
 ## Topic draws (Stage A)
 
@@ -76,7 +87,7 @@ python3 -m taskforge.cli --stage-abcdefg --mcp-config config/stage-b-mcp.json --
 
 ## Run Stage I: implement a Stage G specification
 
-Stage I uses the Claude Agent SDK (the Claude Code agent runtime) routed through a localhost accounting proxy to GLM-5.3-Flash at Z.ai's Anthropic-compatible endpoint. Put `GLM_API_KEY` or `ZAI_API_KEY` in the project `.env`; TaskForge loads it without overriding shell-exported values. The proxy binds only to `127.0.0.1`, forwards requests to Z.ai, and meters token counts from the final response event. It calculates cost at `$0.15/M` input tokens (including cached input) and `$0.50/M` output tokens by default; override with `GLM_INPUT_USD_PER_MTOK` and `GLM_OUTPUT_USD_PER_MTOK`. If any completed response lacks usage, the proxy blocks further requests rather than silently treating missing usage as free. Claude Code's own USD cap is disabled for GLM because its built-in model prices are for Claude, not Z.ai. The proxy stops new model requests after the configured GLM limit; a request already in flight may finish and exceed it. Stage I writes the complete ordered prompt, response, tool call/result, and per-provider-response cost stream to `agent-transcript.jsonl`, with a readable multi-line companion `agent-live.log`; it also prints prompt/response and live cost milestones to the run's Terminal. Stage I requires Docker and pulls `python:3.12-slim` if it is not already local. Its shell tool executes only inside a network-disabled container with CPU, memory, process, and command-time limits; TaskForge package tools remain available for role-aware file writes. GLM output is capped at 64,000 tokens per request; Stage I defaults to 32 agent turns (`GLM_STAGE_I_MAX_TURNS` can set 1-64) and one deterministic validation repair. `GLM_STAGE_I_MAX_COST_USD` and `GLM_STAGE_I_HARD_MAX_COST_USD` default to `$1.50`. To retain the prior direct GLM API harness, set `TASKFORGE_STAGE_I_PROVIDER=glm`; to use the direct Anthropic Stage I backup, set it to `claude` and provide `ANTHROPIC_API_KEY`. GLM routing can be adjusted with `GLM_ANTHROPIC_BASE_URL` and `GLM_CLAUDE_CODE_MODEL`.
+The default Stage I route uses the Claude Agent SDK (Claude Code runtime) through a localhost accounting proxy to GLM-5.3-Flash at Z.ai's Anthropic-compatible endpoint. Set `GLM_API_KEY` or `ZAI_API_KEY` in `.env` or the shell. The proxy binds to `127.0.0.1`, records token usage and estimated spend, and blocks further requests if completed responses are missing usage data. It cannot stop a request already in flight, so a run can exceed its configured cap by that request's cost. Stage I requires Docker and runs shell commands in a network-disabled container with resource limits; TaskForge's role-aware package-writing tools remain available. Package preflight validates the package contract and verification manifest without executing task code. Stage I generation defaults to a `$1.75` cap; the code currently defaults the separate validation-repair bucket to `$0.01` (`GLM_STAGE_I_REPAIR_MAX_COST_USD` can override it). A transient generation failure may be retried up to two times; all three attempts share the same generation meter. Unknown-usage, authentication, invalid-request, and exhausted-budget errors stop rather than retrying. Stage I records prompts, tool calls, outputs, token usage, and estimated cost in its run artifacts. Direct GLM and Anthropic provider options remain available via `TASKFORGE_STAGE_I_PROVIDER`.
 
 ```sh
 python3 -m pip install -e '.[stage-i]'
@@ -89,13 +100,7 @@ python3 -m taskforge.cli \
 
 To use the preserved Claude Stage I implementation for a run, set `TASKFORGE_STAGE_I_PROVIDER=claude` before the same command. GLM Stage I writes its request/tool transcript to `agent-transcript.jsonl`, token usage, configured rates, and estimated spend to `provenance.json`, and leaves partial files plus an `implementation_failed` status if generation stops early.
 
-## Run Stage J: verify an I package
-
-Stage J builds an offline runtime image from pinned dependencies, runs the reference and grader checks in isolated Docker containers, records the results, and leaves the Stage I package intact. An automated pass is reported as `needs_human_review`; inspect domain correctness, identifiability, grader leakage, and shortcut resistance before treating a task as verified. The package authoring manifest and dependency example are `config/stage-j.example.json` and `config/stage-j-requirements.example.in`.
-
-```sh
-python3 -m taskforge.cli --stage-j --stage-i-output path/to/stage-i-output
-```
+Stage I builds the package's pinned runtime image and runs its configured checks. If checks fail, a separate repair path may edit package files, after which verification runs again. Only a final `implementation_verified` status counts as an automated pass. That status does not establish domain correctness, identifiability, or benchmark value. Runtime settings live in `authoring/verification.json`; example configuration is in `config/stage-j.example.json` and `config/stage-j-requirements.example.in`. The grader command must inspect the prepared workspace and report results; it must not generate missing task outputs because grading runs with the workspace read-only.
 
 To generate an initial package while skipping deferred Stage H calibration, use the A-G-I campaign. It counts generated packages and tries fresh candidates up to `--max-i-candidates`:
 
@@ -103,24 +108,26 @@ To generate an initial package while skipping deferred Stage H calibration, use 
 python3 -m taskforge.cli --stage-abci --mcp-config config/stage-b-mcp.json --seed 7 --count 1 --max-topic-draws 2 --max-i-candidates 5 --output stage_abci_runs
 ```
 
-The campaign writes `campaign-status.json` with each candidate's result. Stage J verification remains a separate command.
+The campaign writes `campaign-status.json` with each candidate's result. Only Stage I packages that pass final automated verification are counted.
 
-## Run Stage K: solver, scoring, reflection, and curation
+## Run Stage J: solver, scoring, reflection, and curation
 
-Stage K requires Docker, the `anthropic` Python package and `ANTHROPIC_API_KEY` for Claude scoring, plus `GLM_API_KEY` or `ZAI_API_KEY` for the solver. By default, Claude Code's agent runtime uses GLM-5.3-Flash through the localhost accounting proxy; its custom `code_exec`, `finish`, and `abandon` tools bridge to the existing network-disabled Docker workspace. The proxy meters Z.ai final response usage at the rates described above and disables Claude Code's incompatible USD estimate. GLM output is capped at 32,000 tokens per request and 32 agent turns across the complete Stage K run (`GLM_STAGE_K_MAX_TURNS` can set 1-64). The solver has an eight-hour wall-clock limit and a `$1.50` spend limit (`GLM_STAGE_K_TARGET_COST_USD` and `GLM_STAGE_K_MAX_COST_USD`); a request already in flight may finish and exceed the limit. Set `TASKFORGE_STAGE_K_SOLVER=glm` to use the preserved direct GLM harness. Claude Sonnet 5.5 still scores each rubric item, reflects on apparent full-credit passes for loopholes, and attributes findings; those Anthropic API charges are separate and are not included in the GLM cap. Stage 6 repairs findings labeled Rubric or Task (including combined Agent labels) after verification rounds 1-3. If such defects remain after round 4, the candidate is discarded. The full trajectory is saved; review prompts include every event with long command outputs clipped. Solved tasks remain in the MVP benchmark and are labeled `glm_solved`.
+Stage J requires Docker, `anthropic` and `ANTHROPIC_API_KEY` for reflection/attribution, plus `GLM_API_KEY` or `ZAI_API_KEY` for the solver and repair agent. The package's Stage I grader is run against each solver submission and determines rubric scores; Stage J does not ask Sonnet to award points. Grader checks map to rubric indexes for item-level scoring; when an older package lacks complete mappings, Stage J uses the grader's overall pass/fail verdict for positive rubric items. Claude is still used for loophole reflection and failure attribution. By default, Claude Code's agent runtime uses GLM-5.3-Flash through the localhost accounting proxy; its `code_exec`, `finish`, and `abandon` tools bridge to the network-disabled Docker workspace. Each solve attempt has a one-hour wall-clock limit, no agent-turn limit, a `$1.75` GLM spend cap, and a 64,000-token output cap per GLM response. If a repair leads to another solve attempt, its `$1.75` budget starts over. The solver spend cap applies per attempt, so cumulative solver spend across four rounds can reach $7.00. `code_exec` commands are limited to ten minutes each. Set `TASKFORGE_STAGE_J_SOLVER=glm` to use the direct GLM solver harness.
+
+The repair agent uses the Stage I Claude Code + GLM runtime, with a 30-minute limit, no turn limit, a `$0.75` GLM spend cap per repair round, and a 64,000-token output cap per response. Its editable copy includes the full task package, including the reference solution and grader. It sees the solver's original deliverable and trajectory in a read-only baseline snapshot; the repair process preserves before and after snapshots and a file diff. Anchors and the historical solver deliverable are protected. Changes to the task, references, rubric, solution, grader, or authoring files are checked in a fresh verification and solver round. Up to three repairs can occur, so repair spend can reach $2.25 and combined Stage J solver-plus-repair GLM spend can reach $9.25. Claude Sonnet 5.5 reflects on apparent full-credit passes and attributes findings; those Anthropic charges are separate. The full solver and repair trajectories are saved with their results, and solved tasks are labeled `glm_solved`.
 
 ```sh
-python3 -m pip install -e '.[stage-k]'
-python3 -m taskforge.cli --stage-k \
+python3 -m pip install -e '.[stage-j]'
+python3 -m taskforge.cli --stage-j \
   --stage-i-output path/to/stage-i-output \
-  --stage-k-output path/to/new-stage-k-run
+  --stage-j-output path/to/new-stage-j-run
 ```
 
-Optionally pass `--lineage-memory path/to/lineage-memory.json` to use a shared lineage file. Stage K stores per-round Stage J reports, solver traces and deliverables, scores, reflection, attribution, repairs, and a top-level `report.json`.
+Optionally pass `--lineage-memory path/to/lineage-memory.json` to use a shared lineage file. Stage J stores verification reports, solver traces and deliverables, scores, reflection, attribution, repairs, and a top-level `report.json`.
 
 ## Run a batch end-to-end with live progress
 
-`--stage-full` creates questions sequentially through A-G, I, J, and K (H remains deferred). It prints each completed stage, displays the generated idea before C reviews it, and displays the final revised spec before I begins package implementation. Terminal output stays in the scrollback while later model calls run. The output directory has one `candidate-NNNN/` folder per attempt, `results.csv` (one row per attempt, including discarded candidates), `progress.jsonl`, `progress-status.json`, and `campaign-status.json`. The CSV distinguishes `glm_solved` from `benchmark_retained`.
+`--stage-full` creates candidates sequentially through A-G, I, and J (H remains deferred). It prints each completed stage, displays the generated idea before C reviews it, and displays the final revised spec before I begins package implementation. Terminal output stays in the scrollback while later model calls run. The output directory has one `candidate-NNNN/` folder per attempt, `results.csv` (one row per attempt, including discarded candidates), `progress.jsonl`, `progress-status.json`, and `campaign-status.json`. The CSV distinguishes `glm_solved` from `benchmark_retained`.
 
 ```sh
 set -a && source .env && set +a && out="full_run_$(date +%Y%m%d_%H%M%S)" && .venv/bin/python -u -m taskforge.cli --stage-full --mcp-config config/stage-b-mcp.json --seed 21 --count 5 --max-candidates 15 --output "$out"
@@ -130,4 +137,4 @@ set -a && source .env && set +a && out="full_run_$(date +%Y%m%d_%H%M%S)" && .ven
 
 ## Limits
 
-This is an early pipeline slice, not a full benchmark harness. A Stage G-approved spec or a spec proceeding after the review limit is not evidence that its domain claims or checks are correct. Stage I shell checks execute generated code only inside the network-disabled authoring container; Stage J remains the package build and verification authority, and its automated checks still require human triage. Stage K adds one GLM solve and model-based scoring, reflection, attribution, and repair; these reviews do not independently establish domain correctness or guarantee benchmark quality.
+This is an early benchmark-generation and evaluation prototype, not a validated benchmark suite. Stages A-G and I have been run together in campaigns, and Stage I has produced verified packages as well as explicitly unverified outputs. Stage J's solve/grade/reflect/attribute/repair loop is under active development. Stage H is deferred. Reviewer agreement and automated passes do not independently establish domain correctness, novelty, difficulty, identifiability, or resistance to shortcuts; those require further human and empirical evaluation.

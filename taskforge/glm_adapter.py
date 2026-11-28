@@ -1,7 +1,8 @@
-"""Tool-calling GLM solver adapter for Stage K."""
+"""Tool-calling GLM solver adapter for Stage J."""
 from __future__ import annotations
 
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -12,12 +13,20 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable
 
+from .glm_pricing import (
+    DEFAULT_CACHED_INPUT_USD_PER_MTOK,
+    DEFAULT_INPUT_USD_PER_MTOK,
+    DEFAULT_OUTPUT_USD_PER_MTOK,
+    estimate_usage_cost_usd,
+    openai_cached_input_tokens,
+)
+
 MODEL_ID = "glm-5.3-flash"
 API_URL = "https://api.z.ai/api/paas/v4/chat/completions"
-SOLVER_LIMIT_SECONDS = 8 * 60 * 60
+SOLVER_LIMIT_SECONDS = 60 * 60
 COMMAND_LIMIT_SECONDS = 10 * 60
 MAX_OUTPUT_CHARS = 60_000
-MAX_TOOL_CALLS = 2000
+MAX_OUTPUT_TOKENS = 64_000
 
 
 def _run(command: list[str], timeout: int, *, input_text: str | None = None) -> dict[str, Any]:
@@ -95,7 +104,8 @@ def _tool_schemas() -> list[dict[str, Any]]:
 class DockerSolverSandbox:
     """Keep model-requested shell execution inside a network-isolated task image."""
 
-    def __init__(self, image_tag: str, image_archive: Path | None, workspace: Path, report_dir: Path, limits: dict[str, Any]):
+    def __init__(self, image_tag: str, image_archive: Path | None, workspace: Path, report_dir: Path,
+                 limits: dict[str, Any], *, read_only_mounts: list[tuple[Path, str]] | None = None):
         self.image_tag = image_tag
         self.image_archive = image_archive
         self.workspace = workspace.resolve()
@@ -103,11 +113,12 @@ class DockerSolverSandbox:
         self.memory_mb = int(limits.get("memory_mb", 4096))
         self.cpus = limits.get("cpus", 2)
         self.pids_limit = int(limits.get("pids_limit", 256))
-        self.container_name = f"taskforge-stage-k-{uuid.uuid4().hex[:12]}"
+        self.read_only_mounts = [(source.resolve(), target) for source, target in (read_only_mounts or [])]
+        self.container_name = f"taskforge-stage-j-{uuid.uuid4().hex[:12]}"
 
     def start(self) -> dict[str, Any]:
         if shutil.which("docker") is None:
-            raise RuntimeError("Stage K GLM execution requires Docker; no host-shell fallback is provided")
+            raise RuntimeError("Stage J GLM execution requires Docker; no host-shell fallback is provided")
         inspect = _run(["docker", "image", "inspect", self.image_tag], 30)
         load_result = None
         if inspect["returncode"] != 0:
@@ -148,6 +159,15 @@ class DockerSolverSandbox:
             "--entrypoint", "/bin/sh", self.image_tag,
             "-c", "while :; do sleep 3600; done",
         ]
+        extra_mount_args: list[str] = []
+        for source, target in self.read_only_mounts:
+            if not source.exists():
+                raise FileNotFoundError(f"read-only sandbox mount source does not exist: {source}")
+            extra_mount_args.extend([
+                "--mount", f"type=bind,source={source},target={target},readonly",
+            ])
+        insert_at = command.index("--workdir")
+        command[insert_at:insert_at] = extra_mount_args
         started = _run(command, 60)
         if started["returncode"] != 0:
             raise RuntimeError(f"could not start isolated solver container: {started['stderr'][-4000:]}")
@@ -182,13 +202,23 @@ class DockerSolverSandbox:
 
 class GLMToolAgent:
     def __init__(self, output_dir: Path, sandbox: DockerSolverSandbox, *, timeout_seconds: int = SOLVER_LIMIT_SECONDS,
-                 max_cost_usd: float = 1.50,
-                 max_api_turns: int = 32,
+                 max_cost_usd: float = 1.75,
+                 max_api_turns: int | None = None,
                  progress: Callable[[dict[str, Any]], None] | None = None):
         self.output_dir = output_dir
         self.sandbox = sandbox
         self.timeout_seconds = timeout_seconds
         self.max_cost_usd = max_cost_usd
+        self.input_rate = float(os.environ.get("GLM_INPUT_USD_PER_MTOK", str(DEFAULT_INPUT_USD_PER_MTOK)))
+        self.cached_input_rate = float(os.environ.get(
+            "GLM_CACHED_INPUT_USD_PER_MTOK", str(DEFAULT_CACHED_INPUT_USD_PER_MTOK)
+        ))
+        self.output_rate = float(os.environ.get("GLM_OUTPUT_USD_PER_MTOK", str(DEFAULT_OUTPUT_USD_PER_MTOK)))
+        if (
+            not all(math.isfinite(rate) for rate in (self.input_rate, self.cached_input_rate, self.output_rate))
+            or self.input_rate <= 0 or self.cached_input_rate < 0 or self.output_rate <= 0
+        ):
+            raise ValueError("GLM input/output rates must be positive and cached-input rate non-negative")
         self.max_api_turns = max_api_turns
         self.api_turns = 0
         self.estimated_cost_usd = 0.0
@@ -197,7 +227,7 @@ class GLMToolAgent:
         self.api_url = os.environ.get("GLM_API_URL", API_URL)
         self.model = os.environ.get("GLM_MODEL", MODEL_ID)
         if not self.api_key:
-            raise RuntimeError("set GLM_API_KEY or ZAI_API_KEY before running Stage K")
+            raise RuntimeError("set GLM_API_KEY or ZAI_API_KEY before running Stage J")
         self.calls = 0
         self.transcript: list[dict[str, Any]] = []
 
@@ -238,10 +268,10 @@ class GLMToolAgent:
         error: str | None = None
         try:
             self.sandbox_result = self.sandbox.start()
-            while self.calls < MAX_TOOL_CALLS and self.api_turns < self.max_api_turns:
+            while self.max_api_turns is None or self.api_turns < self.max_api_turns:
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
-                    error = "GLM solver reached the 8-hour wall-clock limit"
+                    error = f"GLM solver reached the {self.timeout_seconds}-second wall-clock limit"
                     break
                 payload = {
                     "model": self.model,
@@ -250,18 +280,20 @@ class GLMToolAgent:
                     "tool_choice": "auto",
                     "temperature": 1.0,
                     "top_p": 0.95,
-                    "max_tokens": 16000,
+                    "max_tokens": MAX_OUTPUT_TOKENS,
                 }
                 input_bytes = len(json.dumps(payload, ensure_ascii=False).encode("utf-8"))
-                input_cost_ceiling = (input_bytes + 512) * 0.15 / 1_000_000
+                # Reserve at the regular input rate before usage is known; this
+                # is deliberately conservative for requests that may hit cache.
+                input_cost_ceiling = (input_bytes + 512) * self.input_rate / 1_000_000
                 remaining_output_budget = self.max_cost_usd - self.estimated_cost_usd - input_cost_ceiling
-                allowed_output_tokens = min(16000, int(remaining_output_budget * 1_000_000 / 0.50))
+                allowed_output_tokens = min(MAX_OUTPUT_TOKENS, int(remaining_output_budget * 1_000_000 / self.output_rate))
                 if allowed_output_tokens < 256:
                     error = f"GLM solver reached its ${self.max_cost_usd:.2f} estimated spend cap"
                     break
                 payload["max_tokens"] = allowed_output_tokens
                 if self.progress:
-                    self.progress({"stage": "K/GLM", "state": "working", "message": f"waiting for GLM API response (tool calls so far: {self.calls})"})
+                    self.progress({"stage": "J/GLM", "state": "working", "message": f"waiting for GLM API response (tool calls so far: {self.calls})"})
                 response = self._request(payload, remaining)
                 self.api_turns += 1
                 usage = response.get("usage") or {}
@@ -270,7 +302,16 @@ class GLMToolAgent:
                 if not isinstance(input_tokens, int) or not isinstance(output_tokens, int):
                     error = "GLM response omitted token usage; stopped to preserve spend cap"
                     break
-                request_cost = (input_tokens * 0.15 + output_tokens * 0.50) / 1_000_000
+                cached_input_tokens = openai_cached_input_tokens(usage, input_tokens)
+                uncached_input_tokens = input_tokens - cached_input_tokens
+                request_cost = estimate_usage_cost_usd(
+                    uncached_input_tokens=uncached_input_tokens,
+                    cached_input_tokens=cached_input_tokens,
+                    output_tokens=output_tokens,
+                    input_rate=self.input_rate,
+                    cached_input_rate=self.cached_input_rate,
+                    output_rate=self.output_rate,
+                )
                 self.estimated_cost_usd += request_cost
                 choices = response.get("choices") or []
                 if not choices:
@@ -289,6 +330,8 @@ class GLMToolAgent:
                     "tool_calls": tool_calls,
                     "finish_reason": choices[0].get("finish_reason"),
                     "usage": usage,
+                    "cached_input_tokens": cached_input_tokens,
+                    "uncached_input_tokens": uncached_input_tokens,
                     "estimated_cost_usd": request_cost,
                     "estimated_cumulative_cost_usd": self.estimated_cost_usd,
                 })
@@ -306,13 +349,13 @@ class GLMToolAgent:
                     else:
                         remaining = deadline - time.monotonic()
                         if remaining <= 0:
-                            result = {"error": "8-hour wall-clock limit reached before tool execution"}
+                            result = {"error": f"{self.timeout_seconds}-second wall-clock limit reached before tool execution"}
                         elif name == "code_exec":
                             if self.progress:
-                                self.progress({"stage": "K/GLM", "state": "working", "message": f"running GLM shell tool call {self.calls} (maximum 10 minutes)"})
+                                self.progress({"stage": "J/GLM", "state": "working", "message": f"running GLM shell tool call {self.calls} (maximum 10 minutes)"})
                             result = self.sandbox.execute(str(arguments.get("cmd", "")), int(remaining))
                             if self.progress:
-                                self.progress({"stage": "K/GLM", "state": "working", "message": f"shell call {self.calls} returned code {result.get('returncode')}"})
+                                self.progress({"stage": "J/GLM", "state": "working", "message": f"shell call {self.calls} returned code {result.get('returncode')}"})
                         elif name == "finish":
                             summary = arguments.get("summary")
                             files = arguments.get("files")
@@ -356,10 +399,7 @@ class GLMToolAgent:
                     error = "GLM returned without using finish or abandon"
                     break
             else:
-                if self.calls >= MAX_TOOL_CALLS:
-                    error = f"GLM exceeded the {MAX_TOOL_CALLS} tool-call limit"
-                else:
-                    error = f"GLM exceeded the {self.max_api_turns} API-turn limit"
+                error = f"GLM exceeded the {self.max_api_turns} API-turn limit"
         except Exception as exc:
             error = f"{type(exc).__name__}: {exc}"
         finally:
@@ -379,6 +419,11 @@ class GLMToolAgent:
             "api_turns": self.api_turns,
             "estimated_glm_cost_usd": self.estimated_cost_usd,
             "glm_cost_cap_usd": self.max_cost_usd,
+            "glm_cost_rates_usd_per_million_tokens": {
+                "input": self.input_rate,
+                "cached_input": self.cached_input_rate,
+                "output": self.output_rate,
+            },
             "finish": finish,
             "abandon_reason": abandon_reason,
             "error": error,
