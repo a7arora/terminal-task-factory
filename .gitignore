@@ -6,7 +6,6 @@ __pycache__/
 *.py[cod]
 *.egg-info/
 config/stage-a-mcp.json
-config/stage-b-mcp.json
 stage_a_runs/
 stage_abc_runs/
 /.DS_Store
@@ -20,3 +19,9 @@ stage_abc_runs/
 /full_run_*/
 /resume_*/
 /stage_*/
+
+# Keep generated task outputs local
+/generated_tasks/
+/generated_old/
+/taskforge-run-tracker.xlsx.lock
+/~$taskforge-run-tracker.xlsx

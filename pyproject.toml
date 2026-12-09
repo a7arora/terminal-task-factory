@@ -1,18 +1,34 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "terminal-task-factory"
 version = "0.1.0"
 description = "Prototype architecture for generating terminal-agent tasks"
 requires-python = ">=3.10"
-dependencies = ["python-dotenv>=1.0"]
+dependencies = ["python-dotenv>=1.0", "openpyxl>=3.1", "PyYAML>=6.0"]
 
 [project.optional-dependencies]
-stage-b = ["anthropic>=0.50", "mcp>=1.28,<2"]
-stage-i = ["certifi>=2025.1.31", "claude-agent-sdk>=0.2.140"]
-stage-i-claude = ["claude-agent-sdk>=0.2.140"]
+stage-b = ["anthropic>=0.50", "mcp>=1.28,<2", "claude-agent-sdk>=0.2.140"]
+stage-h = ["anthropic>=0.50", "claude-agent-sdk>=0.2.140", "certifi>=2025.1.31"]
+stage-i = ["anthropic>=0.50", "claude-agent-sdk>=0.2.140"]
 stage-j = ["anthropic>=0.50", "claude-agent-sdk>=0.2.140"]
 
 [project.scripts]
-taskforge = "taskforge.cli:main"
+taskforge = "cli:main"
+taskforge-overnight = "workflows.overnight:main"
 
 [tool.setuptools]
-packages = ["taskforge"]
+packages = ["workflows", "stages", "stages.stage_h", "stages.stage_i", "stages.stage_j", "infra", "infra.backends", "infra.backends.claude", "infra.backends.sandbox", "memory", "output"]
+py-modules = ["cli"]
+
+[tool.setuptools.package-data]
+memory = ["experience_cards.jsonl"]
+
+[tool.setuptools.data-files]
+config = ["config/stage_agentlimits.yaml", "config/stage_modeltokenlimits.yaml"]
+
+[tool.pytest.ini_options]
+addopts = ["--ignore=generated_tasks", "--ignore=generated_old"]
+pythonpath = ["."]

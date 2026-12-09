@@ -1,0 +1,25 @@
+# Maximum model output tokens for one response. These are response caps, not
+# context-window limits. Values are keyed by stage and agent role.
+stages:
+  B:
+    idea_generation: 16000
+  C:
+    idea_review: 16000
+  D:
+    novelty_review: 16000
+  F:
+    specification_author: 32000
+  G:
+    specification_reviewer: 32000
+  H:
+    task_package_generation: 64000
+    validation_repair: 64000
+    package_repair: 64000
+  I:
+    solver: 64000
+    judge: 64000
+    reviser: 64000
+  J:
+    experience_card_distiller: 64000
+  shared:
+    json_repair: 16000

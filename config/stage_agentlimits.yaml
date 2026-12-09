@@ -1,0 +1,57 @@
+# Wall-clock and cost caps for each model agent invocation. null means no
+# host-enforced total wall-clock cap exists for that role.
+warning_threshold_fraction: 0.75
+stages:
+  B:
+    idea_generation:
+      time_limit_seconds: 1800
+      cost_limit_usd: 0.25
+  C:
+    idea_review:
+      time_limit_seconds: 1800
+      cost_limit_usd: 0.25
+      urgent_tool_cutoff_cost_usd: 0.15
+      urgent_tool_cutoff_seconds: 1200
+  D:
+    novelty_review:
+      time_limit_seconds: 1800
+      cost_limit_usd: 0.25
+      urgent_tool_cutoff_cost_usd: 0.15
+      urgent_tool_cutoff_seconds: 1200
+  F:
+    specification_author:
+      time_limit_seconds: 3600
+      cost_limit_usd: 0.50
+  G:
+    specification_reviewer:
+      time_limit_seconds: 1800
+      cost_limit_usd: 0.25
+  H:
+    task_package_generation:
+      time_limit_seconds: null
+      cost_limit_usd: 1.75
+      hard_cost_limit_usd: 1.75
+    validation_repair:
+      time_limit_seconds: null
+      cost_limit_usd: 0.01
+    package_repair:
+      time_limit_seconds: null
+      cost_limit_usd: 0.60
+  I:
+    solver:
+      time_limit_seconds: 3600
+      cost_limit_usd: 1.00
+    judge:
+      time_limit_seconds: 2700
+      cost_limit_usd: 0.75
+    reviser:
+      time_limit_seconds: null
+      cost_limit_usd: 1.00
+  J:
+    experience_card_distiller:
+      time_limit_seconds: 2700
+      cost_limit_usd: 0.50
+  shared:
+    json_repair:
+      time_limit_seconds: 900
+      cost_limit_usd: 0.15
