@@ -1,0 +1,346 @@
+{
+  "task_id": "cycloidal-reducer-interference-repair",
+  "solver_must_derive": [
+    "Determine the full-cycle interference signature by running the repo's clearance checking over the current generator output: which part pairs collide or violate clearance windows at which eccentric/input angles. Both acceptance failures are angle-dependent and invisible in any single pose, in the stale shipped STEP files, or in code reading alone; the pair-and-angle pattern from executing geometry is the evidence that localizes each defect and discriminates between confusable candidate causes.",
+    "Diagnose the profile-clearance defect: correlate the colliding angular window between the cycloid disc and needle rollers with the profile construction and the tolerancing refactor's changes, and conclude which clearance/tolerance term is applied with the wrong sign or to the wrong radius in the equidistant profile path. Steps: read the failing pair/window from the sweep, trace the profile and tolerance flow introduced by the refactor via git history, derive which term flips contact from clearance to overlap. Several other parameters (bearing fits, spacers, bolt holes) produce similar-looking geometry, so the window pattern plus refactor provenance is necessary to pin the true cause.",
+    "Derive the eccentricity-compensated output hole-circle relation from kinematics: model the disc-center orbit and compute the roller-to-hole separation across the eccentric cycle for candidate offsets to show that the disc hole circle and output roller circle must be offset by the eccentricity, with the sign and direction set by the rotation convention, then identify which expression in the output/disc generation must carry it. This rule is not stated in the workspace documentation; without deriving and numerically verifying it, a fix that passes at the zero pose still collides mid-cycle.",
+    "Recognize that the two repairs interact on the same disc geometry: correcting the profile clearance changes the disc's effective profile where rollers contact, which shifts the margins the hole-circle correction must satisfy, so the fixes must be implemented coherently and co-validated through a full regeneration and a fresh full-cycle sweep rather than accepted from independent spot checks. Evidence: both failures localize to the cycloid disc part, and a decision about one materially constrains the other's clearance budget.",
+    "Keep the repair parametric and generalizing: audit the config-to-geometry flow for quantities the refactor left silently tied to the default configuration (for example a phase offset or hardware length valid only for the shipped roller count and bearings), re-express them from the configuration, and self-test by generating at least one non-default configuration locally with the repo's own tooling. This is necessary because the acceptance re-test rebuilds the solver's sources under held-out parameter sets, where a default-config-only fix fails even though every visible default-config check passes."
+  ],
+  "solver_is_told": [
+    "The workspace /app is a parametric build123d cycloidal-reducer generator that produces the housing, cycloid disc(s), eccentric insert, roller-based output, caps and bolt hardware as STEP files from a config-driven build, exporting into the repo's steps/ output directory.",
+    "Goal: repair the generator so the default-configuration part set assembles and turns interference-free — the repo's full-rotation clearance check and tests must pass — and export the regenerated STEP files to the repo's expected output paths.",
+    "Acceptance criteria: zero solid-body interference between all parts across the full eccentric cycle; pairwise clearances within the tolerance windows documented in the repo's design/tolerance notes (both collisions and over-loosened geometry that breaks engagement fail); valid watertight solids with correct interface dimensions (bearing bores, roller bolt holes, cap fits) for the configuration. These criteria are independently re-checked by hidden verification.",
+    "The generator must remain config-driven: it will be rebuilt from your sources under other parameter sets (different roller/pin counts, bearings, eccentricity) and re-tested with the same criteria; hardcoding dimensions to the default configuration will fail. You can generate and check other configurations locally using the repo's own tooling.",
+    "Available evidence and tools: the in-repo full-turn clearance checker (part_generation_fcns/envelope.py) and an acceptance harness, the repo's tests, the stale pre-refactor STEP kit under steps/, README and design/tolerance notes, and the repository's git history; the recently merged tolerancing refactor is the suspected origin of the regression. Repairs belong in the generator sources; the acceptance tooling must not be modified, and hidden checks use pristine copies."
+  ],
+  "dependency_graph": {
+    "nodes": [
+      {
+        "id": "s_map",
+        "result": "Full-cycle interference signature: which part pairs collide or fall outside clearance windows at which eccentric/input angles under the default configuration",
+        "evidence": "In-repo clearance checker (envelope.py) and acceptance harness run over the current generator output; shipped stale STEP exports and tests as corroborating evidence"
+      },
+      {
+        "id": "origin",
+        "result": "Attribution of the regression to the tolerancing refactor, with its valid changes (config plumbing, multi-disc support, window definitions) separated from the breaking ones",
+        "evidence": "Failure signature from s_map plus git log/diff of the seeded refactor commits"
+      },
+      {
+        "id": "profile",
+        "result": "Diagnosis that the disc-profile clearance/tolerance term is applied with the wrong sign or to the wrong radius in the equidistant profile construction, and derivation of the corrected relation",
+        "evidence": "Angular window of roller/disc collisions from s_map, profile construction code, tolerancing flow, refactor diff"
+      },
+      {
+        "id": "holes",
+        "result": "Derived eccentricity-compensated output hole-circle relation: the disc hole circle and output roller circle must be offset by the eccentricity (sign/direction per rotation convention, derived from the repo's own construction and verified numerically over the cycle), so the roller-in-hole fit stays within the documented clearance window through the cycle",
+        "evidence": "Clean-at-zero-but-colliding-mid-cycle output behavior from s_map, output/cycloid generation code, kinematic reasoning verified numerically over the cycle"
+      },
+      {
+        "id": "fix",
+        "result": "Parametric, co-validated repairs in the generator: corrected profile-clearance relation, hole-circle compensation, and re-derivation of any quantity silently tied to the default configuration",
+        "evidence": "profile + holes + origin, reconciled through the repo's config-to-geometry parameter flow"
+      },
+      {
+        "id": "verify",
+        "result": "Regenerated default-config part set that passes the full-cycle acceptance checks, with the repair shown to be config-driven (a locally generated non-default configuration also checks out)",
+        "evidence": "fix applied to sources, repo build pipeline, acceptance harness and tests re-run on fresh geometry"
+      },
+      {
+        "id": "deliverable",
+        "result": "Final workspace state: repaired generator plus regenerated STEP part kit exported for the default configuration",
+        "evidence": "verify"
+      }
+    ],
+    "edges": [
+      {
+        "from": "s_map",
+        "to": "origin",
+        "necessity": "The failing pair/angle signature identifies which of the refactor's many changed lines are suspects and which behaviors must be preserved; attribution without the observed failure is guesswork",
+        "shortcut_check": "The refactor diff is directly readable, so a solver could find the culprit commit by inspection; the map remains required to know what 'broken' means and which refactor features the repair must keep working"
+      },
+      {
+        "from": "s_map",
+        "to": "profile",
+        "necessity": "The angular window in which rollers contact the disc profile discriminates the mis-signed clearance term from other plausible causes (bearing fits, spacer lengths, hole diameters)",
+        "shortcut_check": "Pure code reading surfaces several plausible clearance constants; without executing the sweep there is no evidence which expression actually produces contact"
+      },
+      {
+        "from": "s_map",
+        "to": "holes",
+        "necessity": "Clean-at-zero, colliding-away-from-zero output behavior is the observable that reveals a kinematic compensation defect rather than a static fit defect",
+        "shortcut_check": "A single-pose collision check or static reasoning misses it; the hole-circle expression looks plausible in isolation and only the sweep exposes the error"
+      },
+      {
+        "from": "origin",
+        "to": "fix",
+        "necessity": "The refactor's intent defines what the repair must preserve — config flow, multi-disc behavior, and the documented windows — so the fix reconciles the regression without discarding valid changes",
+        "shortcut_check": "A from-scratch rewrite of the affected relations is a legal alternative, but it must re-derive the same relations and windows; history is the authoritative record of intended behavior, and held-out config re-tests catch a rewrite that drops them"
+      },
+      {
+        "from": "profile",
+        "to": "fix",
+        "necessity": "The corrected clearance relation must be implemented as a config-derived expression in the profile construction, not a magic offset at the default dimensions",
+        "shortcut_check": "Uniformly shrinking the disc passes collision checks but violates the documented engagement window; window checks and held-out configs reject that shortcut"
+      },
+      {
+        "from": "holes",
+        "to": "fix",
+        "necessity": "The derived eccentricity offset must be implemented on the correct expression with the rotation convention the code uses, in the repo's own parameterization",
+        "shortcut_check": "Recalling the rule from public cycloidal-drive lore is not sufficient: landing it on the wrong base radius or sign still fails the mid-cycle sweep, and the hidden configs re-expose any hardcoding"
+      },
+      {
+        "from": "fix",
+        "to": "verify",
+        "necessity": "Repairs are validated only by regenerating the part set and re-running the full-cycle checks on fresh geometry, because the two corrections interact on the same disc",
+        "shortcut_check": "The shipped stale STEP exports do not reflect repaired sources; sequentially patched fixes that each pass a spot check can still collide or leave the windows when rebuilt together, and the verifier rebuilds from sources"
+      },
+      {
+        "from": "verify",
+        "to": "deliverable",
+        "necessity": "The deliverable is the checked rebuilt state: repaired sources plus exported default-config parts at the repo's expected paths",
+        "shortcut_check": "Passing the visible harness without regenerating and exporting the part kit leaves the deliverable incomplete and fails the verifier's rebuild-consistency check"
+      }
+    ],
+    "goal_id": "deliverable",
+    "depth_rationale": "Longest necessary path: s_map -> holes -> fix -> verify -> deliverable (5 nodes). Branching: s_map feeds two independent diagnoses (profile via the angular collision window; holes via the clean-at-zero/mid-cycle-colliding pattern) plus origin attribution; all three merge at fix, where the two geometric repairs materially constrain each other (clearance corrections shift the disc profile the hole compensation must satisfy) and the config-coupling audit forces re-expression rather than constants. verify then rebuilds and re-sweeps fresh geometry. Main uncertainties to verify with the actual workspace: whether envelope.py exposes pair/angle-level output at the fidelity the s_map node assumes, and the strength of the history shortcut — the pre-seed clean modules remain recoverable from the shipped git history, so a surgical checkout of the defect modules would restore healthy geometry while keeping later commits unless the seed is interwoven as environment_plan requires; the author demonstrates the partial-restore mutation fails held-out configuration 2, and Stage I measures whether history-based repair still undercuts the sweep-then-derive route. The seeded diffs must additionally not state the correct relations in reconstructible form, including as deleted lines."
+  },
+  "title": "Repair a parametric cycloidal-reducer generator so its parts actually assemble and run",
+  "category": "Hardware",
+  "subcategory": "CAD",
+  "objective": "Repair the pinned CRAP build123d cycloidal-reducer generator in /app so that the default-configuration part set (housing base/top, cycloid disc(s), eccentric insert, roller-based output, caps, bearings, bolt hardware) assembles and turns interference-free across the full eccentric input cycle at the repo's documented clearance windows, with the repo's full-rotation clearance check and tests passing from the solver's sources; then export the regenerated default-configuration STEP kit to the repo's standard output paths under steps/gearbox/. The generator must stay fully config-driven: hidden verification rebuilds the solver's sources under two held-out parameter sets and applies the same criteria.",
+  "core_challenge": "The seeded 'tolerancing refactor' (2-3 author-written commits on top of the pinned head fe02c50) introduces two interacting, angle-dependent geometry defects — a disc-profile clearance/tolerance term applied with the wrong sign or to the wrong radius in the equidistant profile construction, and an output hole-circle recomputed without the eccentricity compensation the roller kinematics require — plus one derived quantity silently tied to the shipped default configuration. None of this is visible in a single pose, in code reading alone, or in the stale shipped STEP kit. The solver must execute full-cycle sweeps to obtain the pair/angle failure signature, attribute the regression through git history while separating the refactor's legitimate capabilities (config plumbing, window definitions, multi-disc behavior) from its breaking changes, derive the eccentricity-compensated hole-circle relation from the orbital kinematics and verify it numerically, implement all corrections as config-derived expressions inside the repo's parameter flow, co-validate the interacting repairs through a full regeneration and a fresh sweep plus at least one locally generated non-default configuration, and re-export the kit — without touching the acceptance tooling. A wholesale revert to the pinned commit is not a valid repair because a held-out configuration depends on the refactor's legitimate capability; a shrink-the-disc fix violates the engagement window; and either single defect left unfixed leaves mid-cycle collisions.",
+  "expected_deliverable": "The solver's final /app workspace containing: (1) repaired generator sources under part_generation_fcns/ (edits confined to generator modules; acceptance_check.py, docs/design-tolerances.md, part_generation_fcns/envelope.py and the three test_*.py files byte-identical to their shipped state), and (2) the freshly regenerated default-configuration STEP kit at the repo's export paths under steps/gearbox/ — the 19 kit files inventoried there at the pinned commit, plus any additional default-config exports the build writes (e.g., a disc or full-assembly STEP); the author confirms the complete export set from paths.py and the export call sites before grader_plan.artifacts is frozen (see open_risks) — geometrically identical to a clean rebuild from the final sources within the export_consistency tolerances. Hidden verification rebuilds from the solver's sources for the default and two held-out configurations and independently re-checks interference, clearance windows, solid validity, and interface dimensions.",
+  "solver_instructions": "CRAP (/app) is the robotics team's parametric cycloidal-reducer generator: from a gearbox configuration (bearings, motor, ratio, eccentricity, roller radius) it builds every part as solid CAD with build123d — housing base and top, cycloid disc(s), eccentric insert, roller-based output, caps, bearings, bolts — checks the assembly for collisions over a full turn of the input, and exports STEP files under steps/gearbox/. Everything is in millimetres and the machine is offline; build123d and its OCCT dependency are preinstalled.\n\nSince the tolerancing refactor was merged, our assembly checks fail: the generated part set collides or loses its fits somewhere during the input rotation, and an earlier quick patch only held at the default configuration. Repair the generator so the default-configuration part set assembles and turns interference-free across the whole eccentric cycle — zero solid-body interference between every pair of parts, clearances inside the windows in docs/design-tolerances.md (both collisions and over-loosened geometry that breaks engagement fail), and valid watertight solids with correct interface dimensions (bearing bores, roller bolt holes, cap fits) — then export the regenerated STEP kit to the repo's normal output paths.\n\nRun `python acceptance_check.py` to build the default configuration from the current sources and get a report of failing part pairs and the input angles where they violate the windows; `python acceptance_check.py --config PATH` checks an alternative configuration from a JSON spec file. Also available: the repo's tests (test_cycloid.py, test_envelope.py, test_solver.py), README, the tolerance note, the stale pre-refactor STEP kit under steps/ (do not treat it as a reference answer), and full git history; the recently merged tolerancing refactor is the suspected origin of the regression.\n\nConstraints: the generator must stay config-driven — your sources will be rebuilt from scratch under other parameter sets (different roller/pin counts, bearings, eccentricity, disc count) and re-checked with the same criteria, so hardcoding default-configuration dimensions will fail; use the repo's own tooling (README, solver.py, classdefs.py) to build and check other configurations locally. Hidden configurations are expressed using the repo's existing configuration interface (the spec fields of classdefs.py/solver.py), so keep that interface working unchanged. The mechanism's kinematic convention (input rotation, eccentric orbit, ratio) is fixed design intent — repair the parts, not the motion. Do not modify acceptance_check.py, docs/design-tolerances.md, part_generation_fcns/envelope.py, or the test files; verification uses pristine copies of them. Repairs belong in the generator sources. Deliverable: repaired sources plus the freshly exported default-configuration STEP kit under steps/gearbox/.",
+  "environment_plan": {
+    "starting_state": "Linux container (Debian/Ubuntu base), no display, network access disabled. /app is a git clone of dashs20/CRAP at the pinned commit fe02c50fc2038eea2c672b37f61d88696104a431 (all 62 tracked paths present, including the full shipped STEP kit under steps/ and steps/gearbox/ and the 4 oversized STEP files omitted from Stage E's descriptions), with 2-3 author-written commits on top implementing a plausible 'tolerancing refactor': (S1) re-plumbs the repo's existing export-time fit math (tolerancing.py and its cycloid_clearance term already exist at the pinned commit) so the disc-profile clearance is applied with the wrong sign or on the wrong radius; (S2) the disc output-hole circle recomputed without the eccentricity offset, so the output fits only at the zero pose; (S3) a legitimate-looking capability addition that the pinned commit demonstrably lacks (e.g., an extra bearing or hardware option; note the pinned head already merges multi-disc support, so two-disc plumbing alone is not a new capability — the author confirms the exact capability against the pinned code) that a held-out configuration will require, plus one derived quantity silently tied to the default configuration. Anti-restore constraint: the pre-seed clean geometry remains recoverable from the shipped git history, so the seeded commits must be interwoven so that no partial restore defeats the intended repair — S3's capability must include essential code in the same generator modules the S1/S2 defects touch, so that neither a per-commit revert nor a `git checkout fe02c50 -- <defect modules>` restore can yield a tree that retains the capability; the author demonstrates with a partial-restore mutation that no file- or commit-subset restore passes the default and both held-out configurations before packaging. The seeded diffs read as ordinary refactor work and never state the correct relations in reconstructible form, including as deleted lines; envelope.py and the tests are untouched by the seed. Placement constraint: the seeded defects, including the S3 config-coupling slip, must live outside the placement machinery the grader freezes and must manifest in the exported part geometry; the seed does not modify placement, so the grader's frozen placement snapshot equals the pre-seed pinned placement. The working tree is clean at the last seeded commit. Two author-added solver-visible files sit in the workspace: acceptance_check.py (full-cycle harness: rebuilds fresh geometry into a temp dir, reports failing pairs/angles against the documented windows, never reads or overwrites steps/) and docs/design-tolerances.md (the acceptance windows in mm). build123d plus OCCT are preinstalled with versions locked at image build from requirements.txt and recorded. Baseline test health at the pinned commit is unknown (Stage E ran no tests) and must be established by the author before packaging. Provisional solver session limit 5400 s; the author times one full reference solve and raises the limit to at least 3x that measurement. Grader-private material (held-out config definitions, frozen kinematic placement snapshot, OCC verifier, pristine protected-file copies) lives outside /app and is never mounted into the solver workspace.",
+    "files": [
+      {
+        "path": "acceptance_check.py",
+        "purpose": "Author-added acceptance harness; solver-visible. The solver's primary observation tool for the pair/angle failure signature.",
+        "contents_or_generation_notes": "Solver-visible. Standalone script (repo dependencies only). Default mode: builds the default configuration from the current generator sources into a temporary directory (never reading or overwriting steps/), runs the repo's fast full-turn clearance machinery (part_generation_fcns/envelope.py plus the gearbox.py placement) over the whole input cycle at fixed 2-degree sampling or the checker's native granularity (author confirms from envelope.py), and prints a deterministic per-pair/per-angle table: part pair, input angle, signed clearance in mm, violation type (interference, below-minimum, above-maximum) judged against the constants in docs/design-tolerances.md; exits non-zero on any violation. --config PATH builds an alternative configuration from a JSON file holding the repo's own spec fields (exact field set fixed by the author from classdefs.py/solver.py; default equals the shipped default configuration). Contains no diagnosis, cause hints, or correct relations. Geometry-state contract: the harness judges the same geometry state the grader checks — the repo's fits are export-time (tolerancing.py: 'Export-time fits. The nominal model has none'), so a sweep over the nominal assembly would read near-zero clearances everywhere and could not share the grader's window constants; the author confirms from the pinned code which build/export entry point applies the fit offsets and builds through it into the temp directory before sweeping. Clearance-resolution requirement: the harness's signed clearance readings must resolve every documented window width with comfortable margin; the author validates this before the harness is frozen (it is sha256-protected thereafter), and if the envelope primitives cannot resolve a window — the cycloid disc is a point-sampled prism in envelope.py, so prism-vs-roller clearances are sample-limited — the harness judges that fit with exact OCCT distance queries from the preinstalled build123d while keeping the fast envelope sweep for the coarse pass/fail table. The author validates the harness fails on the seeded tree and passes on the reference repair."
+      },
+      {
+        "path": "docs/design-tolerances.md",
+        "purpose": "Author-added tolerance note; solver-visible. The single authoritative statement of the acceptance windows the solver must satisfy.",
+        "contents_or_generation_notes": "Solver-visible. Short markdown note in mm: min and max radial clearance for cycloid-disc-to-needle-roller engagement (both bounds matter: contact must exist, overlap must not), min/max radial clearance for output rollers inside the disc output holes, bearing-bore and cap-fit windows, the valid-solid requirement (each exported part is a closed watertight solid), and full-cycle scope (all part pairs, all input angles 0-360). Values derived by the author from part_generation_fcns/tolerancing.py fit conventions and validated: pinned-healthy geometry sits >= 2x inside every bound; seeded-broken geometry violates them. No defect information, no cause hypotheses, no kinematic relation. The grader embeds the identical constants."
+      },
+      {
+        "path": "README.md",
+        "purpose": "Existing pinned-repo documentation; solver-visible. Orients the solver on the generator, configuration format, and build/export usage.",
+        "contents_or_generation_notes": "Solver-visible. Unchanged from the pinned commit except one permitted author edit: confirming or documenting the headless build/export invocation that produces the kit under steps/gearbox/ (usage text only; no defect hints)."
+      },
+      {
+        "path": "requirements.txt",
+        "purpose": "Existing pinned-repo dependency list; solver-visible.",
+        "contents_or_generation_notes": "Solver-visible. Unchanged (4 lines, build123d et al.). The author locks the exact resolved versions into the image at build time and records them in the image metadata."
+      },
+      {
+        "path": "part_generation_fcns/gearbox.py",
+        "purpose": "Existing repo module; solver-visible; editable by the solver. Config-to-parts builder with the full-turn overlap machinery and assembly placement.",
+        "contents_or_generation_notes": "Solver-visible. Untouched by the seed: the placement machinery the grader freezes must stay identical between the pinned commit and the seeded tree, so the frozen placement snapshot equals the pre-seed pinned placement, and solver edits to placement never affect grading. If the author's final code reading makes gearbox.py the natural home for the S3 config-coupling slip, the slip must be seeded in a geometry-shaping (non-placement) helper whose effect is visible in the exported solids — never inside the frozen placement functions, which would make the held-out configurations unsatisfiable for a correct repair or invisible to the exported-geometry checks. The kinematic placement behavior is part of the protected contract: the grader freezes its own snapshot at seeding time and never trusts solver edits to placement."
+      },
+      {
+        "path": "part_generation_fcns/envelope.py",
+        "purpose": "Existing repo module; solver-visible; PROTECTED (sha256-checked by the grader). The fast full-turn clearance checker the harness wraps.",
+        "contents_or_generation_notes": "Solver-visible. Kept byte-identical to the pinned commit; no seeded defect here, so fixing the generator never requires touching the checker. Its primitive/point-sampling semantics are what test_envelope.py cross-checks against exact OCC (~1% allowance for fillets and screw sockets); the grader's OCC checks remain authoritative."
+      },
+      {
+        "path": "part_generation_fcns/tolerancing.py",
+        "purpose": "Existing repo module; solver-visible; editable. Export-time fit/tolerance offsets; the likely home of the seeded profile-clearance defect.",
+        "contents_or_generation_notes": "Solver-visible. tolerancing.py already exists at the pinned commit with export-time fits and a cycloid_clearance term (per its module docstring); seed commit S1 re-plumbs that existing fit math so the disc-profile clearance is applied with the wrong sign or on the wrong radius at its call site in the profile construction (exact placement finalized against the real code). The seeded diff shows plausible refactor work and never states the correct relation."
+      },
+      {
+        "path": "part_generation_fcns/cycloid_step.py",
+        "purpose": "Existing repo module; solver-visible; editable. Disc construction (cycloid_profile, profile_undercuts, output_holes) — where both interacting defects live.",
+        "contents_or_generation_notes": "Solver-visible. Seed S1 touches the profile construction; seed S2 touches the output-hole circle computation, dropping the pinned eccentricity compensation so the output fits only at the zero pose — the compensation's exact form (hole-circle offset, radius oversize, or equivalent) and sign are confirmed against the pinned code before seeding, and the actual seeded failure signature is recorded (see open_risks). The pre-seed (pinned) versions of these functions are clean and window-compliant; the author finalizes exact lines after reading the pinned code."
+      },
+      {
+        "path": "part_generation_fcns/output_step.py",
+        "purpose": "Existing repo module; solver-visible; editable. Output plate generation — counterpart of the disc hole circle.",
+        "contents_or_generation_notes": "Solver-visible. No seeded defect required; kept as plausible inspection surface. The author decides whether the S2 hole-circle change lands here or in cycloid_step.py output_holes after reading the pinned code."
+      },
+      {
+        "path": "part_generation_fcns/eccentric_insert_step.py",
+        "purpose": "Existing repo module; solver-visible; editable. Eccentric insert geometry.",
+        "contents_or_generation_notes": "Solver-visible. No seeded defect; kept clean so the collision signature cannot be misattributed to the insert."
+      },
+      {
+        "path": "part_generation_fcns/base_step.py",
+        "purpose": "Existing repo module; solver-visible; editable. Housing base geometry.",
+        "contents_or_generation_notes": "Solver-visible. No seeded defect."
+      },
+      {
+        "path": "part_generation_fcns/top_step.py",
+        "purpose": "Existing repo module; solver-visible; editable. Housing top geometry.",
+        "contents_or_generation_notes": "Solver-visible. No seeded defect."
+      },
+      {
+        "path": "part_generation_fcns/cap_step.py",
+        "purpose": "Existing repo module; solver-visible; editable. Cap geometry.",
+        "contents_or_generation_notes": "Solver-visible. No seeded defect."
+      },
+      {
+        "path": "part_generation_fcns/hardware.py",
+        "purpose": "Existing repo module; solver-visible; editable. Bolt, bearing, and spacer primitives.",
+        "contents_or_generation_notes": "Solver-visible. No seeded defect; a plausible red herring surface for clearance-looking symptoms."
+      },
+      {
+        "path": "part_generation_fcns/classdefs.py",
+        "purpose": "Existing repo module; solver-visible; editable. Configuration dataclasses (bearing, cycloid, output, etc.); defines the config vocabulary.",
+        "contents_or_generation_notes": "Solver-visible. No seeded defect. The grader's held-out configuration definitions are authored in this module's field vocabulary."
+      },
+      {
+        "path": "part_generation_fcns/solver.py",
+        "purpose": "Existing repo module; solver-visible; editable. Simple-mode derivation (simple_spec, design_rules) with a nudge-on-failure loop in solve().",
+        "contents_or_generation_notes": "Solver-visible. No seeded defect. The author verifies which build entry point the harness and grader use so the nudge loop cannot auto-mask the seeded defects (direct gearbox() construction is the likely choice); documented as an author action in open_risks."
+      },
+      {
+        "path": "part_generation_fcns/errors.py",
+        "purpose": "Existing repo module; solver-visible; editable. GeometryError and collecting_issues plumbing used by the geometry checks.",
+        "contents_or_generation_notes": "Solver-visible. No seeded defect."
+      },
+      {
+        "path": "test_cycloid.py",
+        "purpose": "Existing repo test; solver-visible; PROTECTED (sha256-checked). Disc profile sanity check and test-part export.",
+        "contents_or_generation_notes": "Solver-visible. Untouched by the seed. Author validates baseline behavior at the pinned commit and records which tests must pass; the grader requires exactly that recorded set to pass on the repaired sources."
+      },
+      {
+        "path": "test_envelope.py",
+        "purpose": "Existing repo test; solver-visible; PROTECTED (sha256-checked). Cross-checks envelope primitives against exact OCC geometry and the fast vs slow collision check.",
+        "contents_or_generation_notes": "Solver-visible. Untouched by the seed; doubles as author-side evidence that the harness's fast checks agree with exact geometry."
+      },
+      {
+        "path": "test_solver.py",
+        "purpose": "Existing repo test; solver-visible; PROTECTED (sha256-checked). Solver cases with fast full-turn checks and optional exact OCC checks.",
+        "contents_or_generation_notes": "Solver-visible. Untouched by the seed; subject to the author's baseline decision."
+      },
+      {
+        "path": "steps/gearbox/needle_roller.step",
+        "purpose": "Existing shipped export; solver-visible clue. Representative file of the stale pre-refactor kit.",
+        "contents_or_generation_notes": "Solver-visible. Useful only for orientation (e.g., what a healthy-looking roller looked like before the refactor); never used by the grader as reference geometry; submitting it unchanged fails export consistency. The full shipped kit (all steps/*.step and steps/gearbox/*.step files from the pinned tree) is present and equally stale."
+      },
+      {
+        "path": "steps/gearbox/output.step",
+        "purpose": "Existing shipped export; solver-visible clue. Representative stale output-plate export.",
+        "contents_or_generation_notes": "Solver-visible. Same status as the rest of the stale kit: orientation only, not a reference answer, not part of any grading comparison except that a stale submission fails export consistency."
+      }
+    ],
+    "dependencies": [
+      "Python 3.11 with build123d and its bundled OCCT wheel preinstalled, versions locked at image build from the repo's requirements.txt and recorded in image metadata (author confirms the locked build123d's supported Python range before freezing)",
+      "git (the repository's history with the pinned parent commit and seeded commits is part of the evidence)"
+    ],
+    "network_access": false
+  },
+  "reference_solution_plan": "Calibration anchors (private authoring context): dataset terminal-bench/terminal-bench@4.0.0; the Hardware category offered exactly one reference example outside CAD — 'retro-console-soc' (Hardware/RTL) — inspected in full; difficulty operators 'parametric_clearance_and_interference' (domain-native) and 'git_history_diff_forensics' were read in full and their patterns are incorporated: kernel-checked geometry outcomes re-tested under parameter changes, and a regression buried in seeded commits with an explicit full-rollback anti-shortcut. No measured agent/harness outcome data exists for comparable CAD tasks, so this spec is anchored to Terminal-Bench examples for style and task scope only; empirical difficulty is left to Stage I trials. Scope comparison: retro-console-soc is a multi-hour multi-subsystem implementation judged by synthesis fit, timing, and pixel-exact simulation on hidden ROMs; this task is a bounded diagnosis-and-repair (two interacting geometric relations plus one config-coupling slip, regeneration, export) with machine-checked geometry outcomes and hidden held-out configurations — far smaller in implementation volume, similar in verification style.\n\nAuthor execution plan (establishes correctness before packaging; nothing below has been run yet): (1) Baseline: check out the pinned commit, run the three test scripts and a full-turn clearance build, and record which checks are green; fix or exclude any pre-existing failures with a recorded rationale (existing tests are not authoritative requirements). (2) Seed: implement commits S1-S3 per the functional descriptions in environment_plan, interwoven per the anti-restore constraint so no partial restore retains S3's capability, and validate that the seeded tree fails the harness with the expected pair/angle pattern (disc-vs-needle-roller window; output clean at zero, colliding away from zero), that the pre-seed pinned tree passes, that a naive git reset --hard to the pinned commit passes the default configuration but fails held-out configuration 2 because it needs S3's legitimate capability, and that a surgical `git checkout fe02c50 -- <defect modules>` restore likewise fails held-out configuration 2 because the interwoven seed removes S3's capability from those modules. (3) Reference repair: run the harness; collect the failing pair/angle signature; diff the seeded commits; correct the profile-clearance term (right sign, right radius, config-derived) in the profile construction; derive and numerically verify the eccentricity-compensated hole-circle relation (disc hole circle offset from the output roller circle by the eccentricity, sign per the code's rotation convention; the acceptance bound for roller-to-hole center separation across the cycle is the documented window, with perfect centering required only if the pinned-healthy build itself achieves it); re-express the config-tied quantity from the configuration; rebuild the default kit; rerun the harness and the recorded test set; generate one non-default configuration locally with the repo tooling and check it; export the regenerated default kit to steps/gearbox/. (4) Independent evidence: an author-written verifier, separate from envelope.py, loads the exported solids, applies a frozen kinematic placement snapshot captured at seeding time, computes exact OCC boolean intersection volumes and pairwise minimum clearances at sampled angles, and checks solid validity and interface dimensions; the author validates it agrees with the healthy pinned build and discriminates the seeded build before use. Expected complexity: bounded session; the envelope sweep is designed to be fast (the pinned head commit advertises a fast full-turn clearance check), so the dominant cost is repeated gearbox rebuilds; the author measures a full reference solve and sets the session limit to at least 3x that measurement.",
+  "grader_plan": {
+    "artifacts": [
+      "steps/gearbox/base.step",
+      "steps/gearbox/cycloid_cap.step",
+      "steps/gearbox/cycloid_cap_bolt_M2x7.step",
+      "steps/gearbox/eccentric_insert.step",
+      "steps/gearbox/input_bearing.step",
+      "steps/gearbox/needle_bolt_M3x13.8.step",
+      "steps/gearbox/needle_roller.step",
+      "steps/gearbox/needle_spacer.step",
+      "steps/gearbox/output.step",
+      "steps/gearbox/output_bearing.step",
+      "steps/gearbox/output_cap.step",
+      "steps/gearbox/output_cap_bolt_M2x9.step",
+      "steps/gearbox/ring_bolt_M2x27.step",
+      "steps/gearbox/roller_bearing.step",
+      "steps/gearbox/roller_spacer_bottom.step",
+      "steps/gearbox/roller_spacer_top.step",
+      "steps/gearbox/top.step",
+      "steps/gearbox/top_cap.step",
+      "steps/gearbox/top_cap_bolt_M2.5x9.step"
+    ],
+    "checks": [
+      {
+        "name": "clean_rebuild_default",
+        "method": "Copy the solver's /app workspace to a scratch directory and run the author-fixed headless build/export command for the default configuration offline with the locked dependencies; list the produced kit files under steps/gearbox/.",
+        "pass_condition": "Build exits 0 and every path in grader_plan.artifacts exists, is non-empty, and parses as ISO-10303-21 STEP; additionally, the produced file set under the export paths equals the complete default-config export set the author confirms from paths.py and the export call sites (see open_risks), so a rebuild that silently omits a kit member — e.g., the disc or full-assembly export, if the pinned build writes one — fails even though the currently listed 19 paths are present."
+      },
+      {
+        "name": "full_cycle_zero_interference",
+        "method": "Load the rebuilt solids with the locked OCCT/STEP reader; before placement, assert the rebuilt part inventory — part types and instance counts — matches the configuration's expected inventory derived from the seeded config semantics, so a missing expected part fails this check rather than leaving the pairwise and window checks vacuously green; then place all parts at 72 evenly spaced input angles (5-degree steps) using the grader's frozen kinematic placement — the seeded parametric placement rules captured at seeding time and evaluated per configuration (part lists and counts follow each configuration; solver edits to placement code are never trusted) — and compute the exact boolean intersection volume for every distinct part pair at every sampled angle.",
+        "pass_condition": "Maximum per-pair intersection volume over all pairs and angles is <= 1e-3 mm^3, with the author calibrating the threshold so the seeded baseline's worst measured overlap is >= 10x the threshold and the pinned-healthy build is <= 0.1x of it; the author verifies boolean repeatability for touching (near-zero-clearance) contact under the locked OCCT before freezing."
+      },
+      {
+        "name": "clearance_windows",
+        "method": "On the same frozen placements, compute exact minimum pairwise radial clearance per cycle for the monitored fits (disc profile vs needle rollers, output rollers vs disc output holes, bearing bores vs seats, cap fits) and compare against the constants embedded from docs/design-tolerances.md (identical values in grader-private code).",
+        "pass_condition": "Every monitored clearance lies within its documented [min,max] window at every sampled angle; both interference and over-loosened geometry fail."
+      },
+      {
+        "name": "solid_validity_and_interfaces",
+        "method": "Import each exported part and assert one closed valid solid per part; independently recompute the config-derived interface dimensions (bearing bore diameters, output roller bolt-hole circle diameter and hole count, cap fits) in grader-private code from the configuration semantics of classdefs.py/tolerancing.py as captured from the seeded tree at seeding time — the same frozen-at-seeding principle as the placement snapshot, so solver edits to config data cannot redefine the expected interfaces — computing the nominal under the same export-time fit conventions the repaired generator is required to keep (a toleranced fit grows or shrinks a fitted radius, so a measured fitted dimension equals the raw nominal plus the intended fit offset, not the raw nominal); then measure the corresponding geometry on the imported solids with stated per-interface conventions: which surface and axis define each measurement, and, for the output roller hole circle, diameter and count measured in a form invariant to the eccentricity-compensated circle offset (the offset itself is enforced by clearance_windows, not by this check).",
+        "pass_condition": "All solids valid and closed; every measured interface dimension within 0.05 mm of its independently recomputed fit-offset nominal, a tolerance the author confirms during validation exceeds measurement noise and stays well inside the smallest intended fit offset or interface window, so correct tolerance-bearing parts pass and wrong-radius defects fail."
+      },
+      {
+        "name": "held_out_configs",
+        "method": "Rebuild from the solver's sources under two grader-private configurations (config 1: different roller count and eccentricity within solver.py's design rules, single disc; config 2: different bearings drawn from the capability the seeded S3 commit adds, built as a two-disc gearbox that exercises the multi-disc paths already present at the pinned head), then apply the full_cycle_zero_interference, clearance_windows, and solid_validity_and_interfaces methods to each with the frozen placement rules evaluated for that configuration. Configs are authored so they fail on seeded sources via the defects, and config 2 additionally fails on the pinned pre-seed commit because the S3-added capability does not exist there. The author also demonstrates before packaging that no partial git restore — a per-commit revert or a checkout of the seeded-defect modules from the pinned commit — produces a tree that retains S3's capability and passes the default and both held-out configurations; the interwoven seed (see environment_plan) makes every such restore lose the capability.",
+        "pass_condition": "Both configurations build, export, and pass the interference, window, and solid/interface checks."
+      },
+      {
+        "name": "export_consistency",
+        "method": "Self-consistency guard between the submitted kit and the final sources: rebuild the default kit from the solver's final sources into a scratch directory and compare each artifact against the solver's exported file using STEP-timestamp-insensitive geometric invariants (solid volume relative tolerance 1e-4, bounding box absolute tolerance 1e-3 mm, face count within +/-2).",
+        "pass_condition": "All kit files match the fresh rebuild; a submitted kit inconsistent with the final sources (foreign, hand-edited, or other-configuration geometry) fails. Known limitation: the reference repair restores pinned-intended geometry, so the shipped pre-refactor kit may match a correct rebuild and a skipped regeneration can then be undetectable by this check; the author measures stale-kit-vs-reference-rebuild during validation and records the outcome (see open_risks)."
+      },
+      {
+        "name": "acceptance_tooling_integrity",
+        "method": "Compare sha256 of acceptance_check.py, docs/design-tolerances.md, part_generation_fcns/envelope.py, test_cycloid.py, test_envelope.py, and test_solver.py against pristine copies held outside the workspace; all grading of other checks uses those pristine copies regardless of workspace state.",
+        "pass_condition": "All six hashes identical to the shipped state."
+      },
+      {
+        "name": "repo_tests_pass",
+        "method": "Run python test_cycloid.py, python test_envelope.py, and python test_solver.py against the solver's sources with the locked dependencies, offline.",
+        "pass_condition": "Every test in the author's recorded authoritative test set exits 0 — the set is fixed at baseline before seeding and disclosed to the solver via solver_instructions per open_risks (if the pinned baseline is healthy the set is all three); the author first demonstrates the reference repair passes the recorded set unchanged."
+      },
+      {
+        "name": "part_completeness",
+        "method": "For each expected kit part, compare solid volume against the author-measured healthy pinned-commit build of the same part, and assert the file is not degenerate (zero volume, open shell, or empty).",
+        "pass_condition": "Every expected part is present with volume within [0.5x, 2x] of the healthy pinned counterpart; rejects deleted, hollowed, or degenerate parts."
+      },
+      {
+        "name": "source_edit_scope",
+        "method": "Diff the solver's sources against the seeded HEAD and classify changed paths, ignoring steps/ kit regeneration; only modifications to tracked files are classified — untracked scratch files and build debris are ignored and do not affect grading; additionally confirm git log still shows the seeded history (no history rewriting).",
+        "pass_condition": "Changed paths confined to part_generation_fcns/ generator modules, steps/, and README.md usage text; no rewritten git history."
+      }
+    ],
+    "important_failure_cases": [
+      "Uniform radial shrink of the cycloid disc (or globally inflated clearance): clears interference but violates the engagement minimum-clearance window; rejected by clearance_windows.",
+      "Default-configuration hardcoding or geometry transplanted from the stale shipped exports: passes default checks but fails held_out_configs and solid_validity_and_interfaces under changed parameters.",
+      "Single-defect repair (profile clearance fixed but hole-circle compensation missing, or vice versa): a zero-pose spot check passes but mid-cycle collisions remain; rejected by the full-cycle checks at sampled angles.",
+      "Wholesale git reset/revert to the pinned commit: healthy default geometry but held-out configuration 2 fails because it requires the seeded refactor's legitimate capability.",
+      "Editing acceptance_check.py, envelope.py, docs/design-tolerances.md, or the tests to greenlight: fails acceptance_tooling_integrity because grading uses pristine copies.",
+      "Deleting or hollowing a part (e.g., removing the output rollers) to dodge collisions: fails part_completeness and solid_validity_and_interfaces.",
+      "Redefining the kinematic placement (e.g., shrinking the eccentric orbit) in placement code: the grader uses its frozen placement snapshot, so exported geometry must satisfy the fixed convention.",
+      "Leaving the stale shipped kit in place without regenerating: fails export_consistency whenever a rebuild from the final sources differs from the shipped pre-refactor geometry; because the reference repair restores pinned-intended geometry, the author measures whether the shipped kit coincides with the reference rebuild and records the outcome rather than assuming rejection."
+    ]
+  },
+  "validation_plan": {
+    "reference_solution_passes": "Plan, not a claim of execution: on a scratch clone the author (1) records pinned-commit baseline health, (2) applies the seeded commits and confirms the harness fails with the expected pair/angle pattern and the recorded test set fails its geometry checks, (3) applies the reference repair from reference_solution_plan and re-runs: acceptance_check.py reports zero violations; the recorded test set exits 0 unchanged; the author's independent OCC verifier (separate implementation of placement, booleans, windows, and interface measurement — not a rerun of envelope.py) passes at the default configuration and both held-out configurations; the regenerated kit matches a scratch rebuild under export_consistency; (4) records margins — healthy build >= 2x inside every window bound, worst healthy overlap <= 0.1x the interference threshold, seeded worst overlap >= 10x it — and adjusts sampling density or thresholds with recorded justification if any margin is not met. If the OCC verifier and the envelope harness disagree on any pair/angle, the author enlarges prism point sampling in grader-private verifier code only (never in protected solver-visible files) until they agree, or widens a window with written justification.",
+    "untouched_environment_fails": "Plan: on a pristine task copy, acceptance_check.py reports interference/window violations at specific pairs and angles (author records the actual signature after seeding), the recorded test set fails its geometry checks, and the grader's interference and window checks fail at the default configuration. Mutation checks the grader must reject: (a) a uniform disc shrink (e.g., -0.2 mm) passes interference but violates the engagement minimum-clearance window; (b) a profile-only fix leaves the output-roller/disc-hole mid-cycle collision; (c) a holes-only fix leaves the disc/needle-roller window violation; (d) git reset --hard to the pinned commit passes the default configuration but fails held-out configuration 2; (i) a partial git restore — checking out the seeded-defect modules from the pinned commit while keeping later commits, or reverting a single seeded commit — fails held-out configuration 2 because the interwoven seed removes S3's capability, and the author verifies no file- or commit-subset restore passes all graded configurations; (e) submitting the stale shipped kit unchanged fails export_consistency whenever a rebuild from the final sources differs from the shipped pre-refactor geometry — the author measures this during validation (the reference repair restores pinned-intended geometry, so coincidence is possible) and records whether a skipped regeneration is detectable; (f) editing acceptance_check.py, envelope.py, or the tests fails acceptance_tooling_integrity; (g) deleting or hollowing a part fails part_completeness and solid_validity_and_interfaces; (h) redefining placement kinematics leaves exported geometry failing the frozen-placement checks. Every mutation rejection is confirmed at the grader's final sampling density with the recorded margins, not only at the harness's finer sampling.",
+    "environment_checks": [
+      "Reproducibility: a re-seed script reconstructs the task copy from the pinned commit plus the seeded commits and reproduces an identical tree hash; running acceptance_check.py twice on the untouched copy produces byte-identical failure tables (fixed angle sampling, fixed constants).",
+      "Dependencies: image metadata records the locked Python, build123d, and OCCT versions; pip check is clean; the default-config build and harness run with network egress disabled.",
+      "Resources: author measures one full reference solve and one full grader run (three configuration rebuilds, sweeps, OCC booleans); provisional budgets are solver session >= 3x the measured reference solve and grader run <= 45 minutes, with calibration actions to reduce sampled-angle count or add a bounding-box pair pre-filter if exceeded, keeping the discrimination margins intact. Size the pre-filter from the un-filtered workload before trusting the budget: with hardware instances repeated per roller the placed-body count is roughly 20-40, giving on the order of 2e2-8e2 distinct pairs x 72 angles x 3 configurations (about 4e4-1.7e5 OCC boolean evaluations plus clearance queries); the author measures the actual pair count, applies bbox-overlap, z-range, and symmetry-dedup filtering in grader-private code, and records the resulting runtime.",
+      "Environment sanity: the web GUI is not required headlessly; harness and grader run without a display; STEP import is deterministic under the locked OCCT version (verified by running export_consistency twice).",
+      "Sampling agreement: the harness's sweep granularity (fixed 2-degree sampling or envelope.py's native granularity) and the grader's 72-angle/5-degree sweep are validated together so the seeded defects and the single-defect mutations (profile-only, holes-only) are detected at the grader's final sampling density with the recorded margins; if any violation band is narrower than the grader's angular step resolves reliably, the author increases grader sampling or widens the affected margins before freezing, and records both densities."
+    ]
+  },
+  "open_risks": [
+    "BLOCKING: Stage E returned file metadata only (no bodies), so defect placement, the envelope.py sweep API's pair/angle reporting fidelity, and the exact build/export entry points are unconfirmed. Author action: read the pinned code (cycloid_step.py, tolerancing.py, output_step.py, gearbox.py, envelope.py, paths.py, README), place the seeded defects per the functional spec in reference_solution_plan, and confirm the harness can report per-pair/per-angle results (wrap per-angle invocations if the native sweep returns only pass/fail). Two placement-specific confirmations ride on this read: (a) the exact form and sign of the pinned eccentricity compensation between the output roller circle and the disc output-hole circle — the 'offset by the eccentricity' form asserted in the fixed solver_must_derive item and the holes node is a hypothesis until the code confirms it, and S2 must be seeded as removal of whatever the pinned code actually does; if the pinned form differs, align the holes node evidence and the s_map->holes edge with the code and escalate the solver_must_derive wording for a task-definition correction rather than seeding a mismatched defect; (b) record the actual seeded failure signature, and if it differs from the designed clean-at-zero/mid-cycle-colliding pattern, update the holes node evidence and that edge before freezing.",
+    "BLOCKING: baseline health is unknown (Stage E ran no tests). Author action: run the three test scripts and a full-turn check at the pinned commit, record results, and fix or exclude failing checks with a recorded rationale before seeding; if any check is excluded, record the authoritative test set in solver_instructions — solver_is_told is fixed and states that the repo's tests must pass, so any exclusion must be visible to the solver there to avoid chasing a pre-existing failure the grader ignores.",
+    "BLOCKING: full-rollback shortcut — resetting to the pinned commit would restore healthy geometry unless a held-out configuration depends on the seeded refactor's legitimate capability. Author action: design that capability (e.g., an added bearing choice or two-disc plumbing) so held-out configuration 2 fails at the pinned commit, and demonstrate the rollback fails before packaging.",
+    "BLOCKING: the deliverable's export artifact set is inferred, not confirmed — Stage E described 58 of 62 tracked paths and omitted 4 as oversized; the described steps/ and steps/gearbox/ listings contain no cycloid.step and no full-assembly gearbox.step, while the accepted idea's earlier listing saw cycloid.step (689,251 B) and gearbox.step (1,632,766 B), so those large exports are plausibly among the 4 omitted, possibly under steps/gearbox/. If steps/gearbox/cycloid.step exists, the current 19-file grader_plan.artifacts omits the repaired disc export itself — the core repaired part; if the default build writes no disc export under steps/gearbox/, the deliverable wording must be adjusted instead. Author action: read paths.py and the export call sites, list the exact default-config export set from the actual pinned tree, and align grader_plan.artifacts, expected_deliverable, and the solver-facing export instruction to match exactly, ensuring every default-config export the build writes is included.",
+    "BLOCKING: solver.py's solve() nudges derived values when checks fail, which could auto-mask the seeded defects depending on the build entry point. Author action: choose the headless build path used by the harness and grader (direct gearbox() construction is the likely candidate) and verify the seeded defects reproduce deterministically through it.",
+    "BLOCKING: numeric window values and interference thresholds cannot be invented from the supplied evidence. Author action: derive them from tolerancing.py's fit conventions, measure healthy-pinned and seeded-broken margins, write docs/design-tolerances.md with the same constants the grader embeds, and verify healthy geometry passes with >= 2x margin while seeded geometry fails.",
+    "NON-BLOCKING: grader runtime is unmeasured. Author action: time one full grader run on the target machine and tune sampled-angle count and bounding-box pair pre-filtering to stay within the 45-minute provisional budget without weakening discrimination.",
+    "NON-BLOCKING: envelope.py approximates parts with primitives (the cycloid disc is a point-sampled prism) and test_envelope.py allows ~1% deviation for fillets and screw sockets, so envelope-based window readings may differ from exact OCC geometry and may be too coarse to resolve narrow window widths. Author action: measure the harness's clearance-reading resolution against each documented window width before freezing the harness; if a window is not resolved with comfortable margin, judge that fit in the harness with exact OCCT distance queries from the preinstalled build123d (sampling adjustments after that point only in grader-private verifier code); treat the grader's OCC checks as authoritative.",
+    "NON-BLOCKING: cycloidal-drive hole-offset relations are public knowledge, so a strong solver may recall the rule. Mitigations already in the design: held-out configurations, the interacting second defect, engagement-window bounds, and requiring the fix inside the repo's parameter flow; Stage I trials should confirm difficulty does not collapse below the target band.",
+    "RESOLVED TO OPTION (a): export_consistency stays a self-consistency guard between the submitted kit and the final sources, and the shipped kit remains the pinned pre-refactor export set. Rationale: the fixed solver_is_told describes the kit as 'the stale pre-refactor STEP kit'; re-exporting it from the seeded broken tree (the earlier option b) would make that fixed disclosure false and misdirect solvers who consult the kit as the healthy baseline, so option (b) is rejected. Consequence, recorded: the reference repair restores pinned-intended geometry, so the stale kit may coincide with a correct rebuild and a skipped regeneration can then be undetectable; if the measured invariants coincide, a skipped regeneration is materially harmless (the submitted geometry is already correct) and is accepted rather than papered over with process checks, keeping grading outcome-based. Author action: measure stale-kit vs reference-rebuild volume/bbox/face-count invariants during validation and record whether the kits coincide; if they diverge beyond the stated tolerances, export_consistency additionally rejects a skipped regeneration.",
+    "NON-BLOCKING: healthy cycloidal geometry may touch rollers (near-zero clearance) at some cycle angles, where exact OCC booleans can yield tiny nondeterministic slivers. Author action: measure the pinned-healthy clearance profile, verify boolean-volume repeatability at contact under the locked OCCT version, and set the interference threshold and minimum-clearance bounds so touching-but-not-overlapping contact passes deterministically; freeze thresholds only after healthy-vs-threshold margins are measured.",
+    "RESIDUAL: even with the interwoven seed, a determined solver can attempt a git-based repair by restoring the pinned modules and selectively re-applying S3 hunks from the seed commits; the interweaving raises this above a one-command restore but may not eliminate the route. The author verifies the partial-restore mutation fails held-out configuration 2 (validation_plan), and Stage I trials record whether history-based repair dominates and at what cost before any difficulty claim is frozen."
+  ]
+}

@@ -1,5 +1,6 @@
 """Bounded, read-only Stage I agent that distills a completed run into one card."""
 from __future__ import annotations
+from infra.validation_diagnostics import validation_error_message, wire_stop_reason
 
 import asyncio
 import json
@@ -8,7 +9,6 @@ import time
 from pathlib import Path
 from typing import Any, Callable
 
-from memory.experience_memory import get_card, list_card_previews, memory_path, persist_card, search_cards
 from infra.glm_accounting_proxy import GLMAccountingProxy, GLMUsageMeter
 from infra.agent_timer import AgentTimer
 from infra.async_bridge import run_async_sync
@@ -21,6 +21,7 @@ from infra.pipeline_limits import agent_limits
 from infra.backends import AgentSpec
 from infra.backends.claude import ClaudeConversation, create_mcp_server, sdk_tool
 from infra.tool_call_logging import append_tool_call_markdown, log_tool_call
+from infra.benchmark_paper_reader import PAPER_AGENT_INSTRUCTION, read_benchmark_paper_section
 
 
 def _json_from_text(text: str) -> Any:
@@ -31,9 +32,22 @@ TEXT_SUFFIXES = {".json", ".jsonl", ".md", ".txt", ".py", ".sh", ".yaml", ".yml"
 NEVER_READ_NAMES = {".env", ".env.local", "credentials.json", "secrets.json"}
 
 
+def contains_experience_card_data(text: str) -> bool:
+    """Keep retrieved cards embedded in current-run tool logs out of Stage J."""
+    normalized = text.replace('\\"', '"')
+    if re.search(r'"lessons"\s*:\s*\[', normalized):
+        return True
+    has_id = bool(re.search(r'exp-[0-9a-f]{20}', normalized))
+    return has_id and any(f'"{key}"' in normalized for key in (
+        "lessons", "lesson_preview", "experience_summary", "useful_design_patterns",
+        "task_quality_analysis",
+    ))
+
+
 class ExperienceCardAgent:
     def __init__(
-        self, output_dir: Path, run_root: Path, memory_file: str | Path | None, *,
+        self, output_dir: Path, run_root: Path, *,
+        excluded_memory_path: Path | None = None,
         max_cost_usd: float | None = None, timeout_seconds: int | None = None,
         proposal_validator: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
         progress: Callable[[dict[str, Any]], None] | None = None,
@@ -41,7 +55,7 @@ class ExperienceCardAgent:
         limits = agent_limits("J", "experience_card_distiller")
         self.output_dir = output_dir
         self.run_root = run_root.resolve()
-        self.memory_file = memory_path(memory_file)
+        self.excluded_memory_path = excluded_memory_path.resolve() if excluded_memory_path else None
         self.max_cost_usd = float(limits["cost_limit_usd"] if max_cost_usd is None else max_cost_usd)
         self.timeout_seconds = int(limits["time_limit_seconds"] if timeout_seconds is None else timeout_seconds)
         self.proposal_validator = proposal_validator
@@ -71,6 +85,8 @@ class ExperienceCardAgent:
                 raise ValueError("artifact path must be relative and stay inside this run")
             target = self.run_root.joinpath(rel)
             resolved = target.resolve()
+            if resolved == self.excluded_memory_path or target.name == "experience_cards.jsonl":
+                raise ValueError("experience memory is unavailable to Stage J")
             if resolved != self.run_root and self.run_root not in resolved.parents:
                 raise ValueError("artifact path escapes the completed run")
             if any(part.is_symlink() for part in [target, *target.parents] if part != self.run_root):
@@ -89,6 +105,8 @@ class ExperienceCardAgent:
                 raise ValueError("artifact prefix is not a directory in this run")
             files = []
             for path in sorted(base.rglob("*")):
+                if path.resolve() == self.excluded_memory_path or path.name == "experience_cards.jsonl":
+                    continue
                 if not path.is_file() or path.is_symlink():
                     continue
                 if any(part in {".git", "node_modules", ".venv"} for part in path.parts):
@@ -117,6 +135,8 @@ class ExperienceCardAgent:
             if not path.is_file() or path.stat().st_size > 8_000_000:
                 raise ValueError("artifact is missing or larger than the read limit")
             text = path.read_text(encoding="utf-8", errors="replace")
+            if contains_experience_card_data(text):
+                raise ValueError("artifact contains prior experience-card data")
             offset = max(0, int(args.get("offset_chars", 0)))
             maximum = max(1, min(24_000, int(args.get("max_chars", 12_000))))
             excerpt = text[offset:offset + maximum]
@@ -125,38 +145,19 @@ class ExperienceCardAgent:
             self._record_tool("taskforge_experience_distiller", "read_run_artifact", args, value, calls)
             return {"content": [{"type": "text", "text": json.dumps(value, ensure_ascii=False)}]}
 
-        @sdk_tool("list_experience_card_previews", "Browse all previous task titles and short design lessons, including other topics. Page through the full index; use get_experience_card to inspect a selected card.", {"offset": int, "limit": int})
-        async def card_previews(args: dict[str, Any]) -> dict[str, Any]:
+        @sdk_tool(
+            "read_benchmark_paper_section",
+            "Read the complete text of a named section from the local benchmark-design paper. Use a document and section ID from the prompt's index.",
+            {"doc_id": str, "section_id": str},
+        )
+        async def read_paper_section(args: dict[str, Any]) -> dict[str, Any]:
             nonlocal calls
             calls += 1
-            value = list_card_previews(self.memory_file, offset=int(args.get("offset", 0)), limit=int(args.get("limit", 100)))
-            events.append({"tool": "list_experience_card_previews", "input": args, "output": value, "server": "experience_memory"})
-            self._record_tool("experience_memory", "list_experience_card_previews", args, value, calls)
+            value = read_benchmark_paper_section(args.get("doc_id"), args.get("section_id"))
+            events.append({"tool": "read_benchmark_paper_section", "input": args,
+                           "output": value, "server": "benchmark_paper"})
+            self._record_tool("benchmark_paper", "read_benchmark_paper_section", args, value, calls)
             return {"content": [{"type": "text", "text": json.dumps(value, ensure_ascii=False)}]}
-
-        @sdk_tool("search_experience_cards", "Search experience cards across same-topic and cross-topic tasks by concept text and reusable reasoning behaviors.", {"query": str, "category": str, "subcategory": str, "behaviors": list, "limit": int, "cross_topic": bool})
-        async def card_search(args: dict[str, Any]) -> dict[str, Any]:
-            nonlocal calls
-            calls += 1
-            cards = search_cards(
-                self.memory_file, category=args.get("category") or None,
-                subcategory=args.get("subcategory") or None,
-                behaviors=args.get("behaviors") or [], query=args.get("query") or None,
-                limit=int(args.get("limit", 5)), cross_topic=bool(args.get("cross_topic", True)),
-            )
-            value = {"cards": cards}
-            events.append({"tool": "search_experience_cards", "input": args, "output": value, "server": "experience_memory"})
-            self._record_tool("experience_memory", "search_experience_cards", args, value, calls)
-            return {"content": [{"type": "text", "text": json.dumps(value, ensure_ascii=False)}]}
-
-        @sdk_tool("get_experience_card", "Read the full contents of one selected prior experience card.", {"card_id": str})
-        async def card_get(args: dict[str, Any]) -> dict[str, Any]:
-            nonlocal calls
-            calls += 1
-            card = get_card(self.memory_file, str(args.get("card_id", "")))
-            events.append({"tool": "get_experience_card", "input": args, "output": card, "server": "experience_memory"})
-            self._record_tool("experience_memory", "get_experience_card", args, card, calls)
-            return {"content": [{"type": "text", "text": json.dumps(card, ensure_ascii=False)}]}
 
         @sdk_tool("budget_status", "Show estimated spend and remaining budget for card distillation.", {})
         async def budget_status(_: dict[str, Any]) -> dict[str, Any]:
@@ -166,7 +167,7 @@ class ExperienceCardAgent:
 
         server = create_mcp_server(
             name="taskforge_experience_distiller", version="1.0.0",
-            tools=[list_run_artifacts, read_run_artifact, card_previews, card_search, card_get, budget_status],
+            tools=[list_run_artifacts, read_run_artifact, read_paper_section, budget_status],
         )
         try:
             with GLMAccountingProxy(
@@ -176,11 +177,13 @@ class ExperienceCardAgent:
                 warning_after_seconds=self.timeout_seconds * warning_threshold_fraction(),
                 warning_time_limit_seconds=self.timeout_seconds,
                 started_at=started,
+                trace_path=self.output_dir / "model-wire-trace.jsonl",
             ) as proxy:
                 spec = AgentSpec(
                     role_instructions=(
                         "You are a careful evidence distiller for TaskForge. Inspect the completed run through the supplied read-only MCP tools. "
-                        "Use card previews from all topics and inspect selected cards. Do not use shell, filesystem, network, or tools other than these MCP tools. "
+                        "Reflect only on the current run. Do not use shell, filesystem, network, or tools other than these MCP tools. "
+                        f"{PAPER_AGENT_INSTRUCTION} "
                         f"There is no fixed tool-call limit; work within the ${self.max_cost_usd:.2f} cost cap and {self.timeout_seconds // 60}-minute time limit. Return only the required card JSON."
                     ),
                     model=GLM_CLAUDE_CODE_MODEL,
@@ -189,9 +192,7 @@ class ExperienceCardAgent:
                     allowed_tools=(
                         "mcp__taskforge_experience_distiller__list_run_artifacts",
                         "mcp__taskforge_experience_distiller__read_run_artifact",
-                        "mcp__taskforge_experience_distiller__list_experience_card_previews",
-                        "mcp__taskforge_experience_distiller__search_experience_cards",
-                        "mcp__taskforge_experience_distiller__get_experience_card",
+                        "mcp__taskforge_experience_distiller__read_benchmark_paper_section",
                         "mcp__taskforge_experience_distiller__budget_status",
                     ),
                     permission_mode="dontAsk", setting_sources=(), strict_mcp_config=True,
@@ -210,7 +211,8 @@ class ExperienceCardAgent:
                                 model_output = record_anthropic_output(
                                     model=GLM_CLAUDE_CODE_MODEL, stage="J",
                                     call_index=model_turn,
-                                    response={"content": list(message.blocks), "usage": usage},
+                                    response={"content": list(message.blocks), "usage": usage,
+                                              "stop_reason": message.data.get("stop_reason")},
                                     path=self.output_dir / "model-outputs.jsonl",
                                     source="claude_agent_sdk_assistant_message",
                                 )
@@ -256,8 +258,9 @@ class ExperienceCardAgent:
                 proposal = _validate_proposal_text(result_text, self.proposal_validator)
             except Exception as exc:
                 result_text, proposal, json_repair = await repair_json_output(
-                    stage="Stage J", original_prompt=prompt, invalid_output=result_text,
-                    validation_error=f"{type(exc).__name__}: {exc}",
+                    stage="Stage J", origin_result={**(result_data or {}), "glm_accounting": meter.status(), "elapsed_seconds": timer.elapsed_seconds(), "time_limit_seconds": self.timeout_seconds},
+                    origin_working_directory=self.output_dir, original_prompt=prompt, invalid_output=result_text,
+                    validation_error=validation_error_message(exc, {"response_stop_reason": wire_stop_reason(self.output_dir / "model-wire-trace.jsonl", result_text)}),
                     validator=lambda text: _validate_proposal_text(text, self.proposal_validator),
                     output_dir=self.output_dir / "json-repair-agent", progress=self.progress,
                 )
@@ -282,6 +285,7 @@ class ExperienceCardAgent:
             "tool_call_count": calls,
             "json_repair_agent": json_repair,
             "model_outputs_transcript": str((self.output_dir / "model-outputs.jsonl").resolve()),
+            "model_wire_trace": str((self.output_dir / "model-wire-trace.jsonl").resolve()),
             "warning_events": list(proxy.warning_events) if "proxy" in locals() else [],
             "agent_result": result_data,
         }
@@ -298,6 +302,9 @@ class ExperienceCardAgent:
 
 def _require_object(text: str) -> dict[str, Any]:
     value = _json_from_text(text)
+    from infra.json_validation import validate_response_schema
+    from stages.response_schemas import J_RESPONSE
+    validate_response_schema(value, J_RESPONSE)
     if not isinstance(value, dict):
         raise ValueError("response must be a JSON object")
     return value

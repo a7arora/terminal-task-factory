@@ -1,0 +1,208 @@
+{
+  "decision": "revise",
+  "findings": [
+    {
+      "severity": "major",
+      "location": "/grader_plan/checks/5 (export_consistency), /grader_plan/important_failure_cases/7, /validation_plan/untouched_environment_fails",
+      "issue": "The spec asserts the untouched stale shipped kit fails export_consistency, but the reference repair restores pinned-intended geometry (the S3 slip only bites non-default parameters, and the two relations are corrected to their pre-seed values), so a clean rebuild from repaired sources can be geometrically identical to the shipped pre-refactor kit; the unconditional rejection claim is unsupported and the author cannot rely on it.",
+      "action": "Reframe export_consistency as a self-consistency guard between the submitted kit and the final sources, make the stale-kit rejection claim conditional on a measured difference, and add an author validation step measuring stale-kit vs reference-rebuild invariants with the outcome recorded."
+    },
+    {
+      "severity": "major",
+      "location": "/environment_plan/starting_state, /grader_plan/checks/4 (held_out_configs)",
+      "issue": "S3's example capability ('two-disc configuration plumbing') already exists at the pinned head: commit fe02c50 merges 'Multi-disc cycloids + fast full-turn clearance check' (PR #2). As written, the anti-rollback guard is vacuous — held-out configuration 2 could pass at the pinned commit and failure case (d) (wholesale revert fails config 2) would not hold.",
+      "action": "Require the S3 capability to be something the pinned commit demonstrably lacks (e.g., an added bearing/hardware option, confirmed against the pinned code), tie config 2's failure at the pinned commit to that missing capability, and treat the two-disc build as exercising the multi-disc paths already present at the pinned head."
+    },
+    {
+      "severity": "minor",
+      "location": "/environment_plan/starting_state, /environment_plan/files (part_generation_fcns/tolerancing.py)",
+      "issue": "S1 is described as 'centralizing fit math here and introducing the cycloid_clearance term', but Stage E's inventory shows tolerancing.py exists at the pinned commit with export-time fits and a cycloid_clearance term in its module docstring, so the seed can only re-plumb or misapply the existing term, not introduce it.",
+      "action": "Reframe S1 as re-plumbing the repo's existing export-time fit math so the disc-profile clearance is applied with the wrong sign or on the wrong radius at its call site, with exact placement finalized against the real code."
+    },
+    {
+      "severity": "minor",
+      "location": "/expected_deliverable",
+      "issue": "The deliverable calls the 19 steps/gearbox/ files 'the kit files confirmed in the pinned tree' while open_risks records that the export artifact set is inferred and that disc/full-assembly exports (cycloid.step, gearbox.step) appear in the idea-stage listing but not in the steps/gearbox/ inventory; the grader artifact list may omit the central repaired part.",
+      "action": "Keep the 19 inventoried files as the minimum expected set and require the author to confirm the complete default-config export set from paths.py and the export call sites before freezing grader_plan.artifacts, consistent with the existing blocking open risk."
+    },
+    {
+      "severity": "minor",
+      "location": "/dependency_graph/nodes/3 (holes)",
+      "issue": "The node states the corrected relation exists 'so rollers stay centered in disc holes through the cycle', a kinematic claim unsupported by any supplied evidence (file bodies were unreadable); every other acceptance framing uses clearance windows, and a roller-in-hole fit typically allows wall contact rather than perfect centering.",
+      "action": "Restate the purpose as keeping the roller-in-hole fit within the documented clearance window through the cycle, leaving the exact offset relation to be derived from the repo's construction and verified numerically."
+    },
+    {
+      "severity": "minor",
+      "location": "/grader_plan/checks/1 (full_cycle_zero_interference), /grader_plan/checks/4 (held_out_configs)",
+      "issue": "The 'frozen kinematic placement snapshot captured at seeding time' is ambiguous for held-out configurations, whose part lists and counts differ from the default; a default-config snapshot cannot place them.",
+      "action": "Clarify that the frozen placement is the seeded parametric placement rules evaluated per configuration, so the same convention applies to both held-out rebuilds."
+    },
+    {
+      "severity": "minor",
+      "location": "/open_risks/1",
+      "issue": "The grader requires repo tests to pass per 'the author's recorded baseline decision', while solver_is_told says 'the repo's full-rotation clearance check and tests must pass'; if a pre-existing pinned failure is excluded, the solver would chase a failure the grader ignores unless the decision is mirrored into solver-facing materials.",
+      "action": "Extend the baseline-health author action to mirror the final authoritative test set in the solver-facing instructions."
+    },
+    {
+      "severity": "minor",
+      "location": "/grader_plan/checks/1 (full_cycle_zero_interference), /validation_plan, /open_risks",
+      "issue": "Healthy cycloidal geometry may touch rollers (near-zero clearance) at some cycle angles, where exact OCC booleans can yield tiny nondeterministic slivers; the 1e-3 mm^3 interference threshold and the minimum-clearance bound must be robust to contact, not only to the seeded defect's overlap margins.",
+      "action": "Record a non-blocking risk requiring measurement of the pinned-healthy clearance profile, boolean-volume repeatability at contact under the locked OCCT version, and threshold freezing only after healthy-vs-threshold margins are measured."
+    },
+    {
+      "severity": "minor",
+      "location": "/solver_instructions",
+      "issue": "Held-out rebuilds are authored in the repo's configuration vocabulary, but the solver is not told that this interface must keep working; a legitimate-looking refactor that renames classdefs.py/solver.py spec fields would fail hidden rebuilds as an unexpected trap.",
+      "action": "State in the constraints that hidden configurations are expressed using the repo's existing configuration interface (the spec fields of classdefs.py/solver.py), so that interface must keep working unchanged."
+    }
+  ],
+  "changes": [
+    {
+      "location": "/environment_plan/starting_state",
+      "reason": "Align S1 with the pinned tolerancing.py (term already exists) and fix S3's capability example, since multi-disc support is already merged at the pinned head and 'two-disc plumbing' cannot provide the anti-rollback guard."
+    },
+    {
+      "location": "/environment_plan/files/contents_or_generation_notes (part_generation_fcns/tolerancing.py)",
+      "reason": "Stage E inventory shows tolerancing.py with cycloid_clearance at the pinned commit, so the seed cannot 'introduce' the term; it must modify its application."
+    },
+    {
+      "location": "/grader_plan/checks/1",
+      "reason": "Resolve the placement-snapshot ambiguity for held-out configurations and require contact-repeatability verification before the threshold is frozen."
+    },
+    {
+      "location": "/grader_plan/checks/4",
+      "reason": "Tie config 2's anti-rollback failure to a capability genuinely absent at the pinned commit, since multi-disc support is already merged at fe02c50, and make the placement evaluation per-configuration explicit."
+    },
+    {
+      "location": "/grader_plan/checks/5",
+      "reason": "The claim that the stale shipped kit necessarily differs from a fresh build is unsupported: the reference repair restores pinned-intended geometry, so the pre-refactor kit can coincide with a correct rebuild; reframe the check honestly as self-consistency."
+    },
+    {
+      "location": "/grader_plan/important_failure_cases/7",
+      "reason": "Replace the unconditional stale-kit rejection claim with the measured, conditional behavior."
+    },
+    {
+      "location": "/validation_plan/untouched_environment_fails",
+      "reason": "Make validation item (e) consistent with the reframed export_consistency check and the measured coincidence limitation."
+    },
+    {
+      "location": "/expected_deliverable",
+      "reason": "Remove the overclaim that the 19 inventoried files are the complete confirmed kit; the export set is explicitly unconfirmed in open_risks and the disc/full-assembly exports may also be written."
+    },
+    {
+      "location": "/solver_instructions",
+      "reason": "Disclose that hidden configurations use the repo's existing configuration vocabulary so a field rename cannot become an unfair hidden-rebuild failure."
+    },
+    {
+      "location": "dependency_graph",
+      "reason": "The 'rollers stay centered' claim is unsupported by the supplied evidence and conflicts with the window-based acceptance framing; restate the purpose as window compliance."
+    },
+    {
+      "location": "/open_risks/1",
+      "reason": "The recorded baseline decision must be visible to the solver, since solver_is_told says the tests must pass and the grader grades only the recorded set."
+    },
+    {
+      "location": "/open_risks/-",
+      "reason": "Record the measurable limitation behind the reframed export_consistency check."
+    },
+    {
+      "location": "/open_risks/-",
+      "reason": "Contact-level geometry is the boundary case for both the interference threshold and the engagement window minimum; the calibration must be measured, not assumed."
+    }
+  ],
+  "edits": [
+    {
+      "op": "replace",
+      "path": "/environment_plan/starting_state",
+      "value": "Linux container (Debian/Ubuntu base), no display, network access disabled. /app is a git clone of dashs20/CRAP at the pinned commit fe02c50fc2038eea2c672b37f61d88696104a431 (all 62 tracked paths present, including the full shipped STEP kit under steps/ and steps/gearbox/ and the 4 oversized STEP files omitted from Stage E's descriptions), with 2-3 author-written commits on top implementing a plausible 'tolerancing refactor': (S1) re-plumbs the repo's existing export-time fit math (tolerancing.py and its cycloid_clearance term already exist at the pinned commit) so the disc-profile clearance is applied with the wrong sign or on the wrong radius; (S2) the disc output-hole circle recomputed without the eccentricity offset, so the output fits only at the zero pose; (S3) a legitimate-looking capability addition that the pinned commit demonstrably lacks (e.g., an extra bearing or hardware option; note the pinned head already merges multi-disc support, so two-disc plumbing alone is not a new capability — the author confirms the exact capability against the pinned code) that a held-out configuration will require, plus one derived quantity silently tied to the default configuration. The seeded diffs look like ordinary refactor work and never state the correct relations; envelope.py and the tests are untouched by the seed. The working tree is clean at the last seeded commit. Two author-added solver-visible files sit in the workspace: acceptance_check.py (full-cycle harness: rebuilds fresh geometry into a temp dir, reports failing pairs/angles against the documented windows, never reads or overwrites steps/) and docs/design-tolerances.md (the acceptance windows in mm). build123d plus OCCT are preinstalled with versions locked at image build from requirements.txt and recorded. Baseline test health at the pinned commit is unknown (Stage E ran no tests) and must be established by the author before packaging. Provisional solver session limit 5400 s; the author times one full reference solve and raises the limit to at least 3x that measurement. Grader-private material (held-out config definitions, frozen kinematic placement snapshot, OCC verifier, pristine protected-file copies) lives outside /app and is never mounted into the solver workspace.",
+      "reason": "Align S1 with the pinned tolerancing.py (term already exists) and fix S3's capability example, since multi-disc support is already merged at the pinned head and 'two-disc plumbing' cannot provide the anti-rollback guard."
+    },
+    {
+      "op": "replace",
+      "path": "/environment_plan/files/contents_or_generation_notes",
+      "match": {
+        "path": "part_generation_fcns/tolerancing.py"
+      },
+      "value": "Solver-visible. tolerancing.py already exists at the pinned commit with export-time fits and a cycloid_clearance term (per its module docstring); seed commit S1 re-plumbs that existing fit math so the disc-profile clearance is applied with the wrong sign or on the wrong radius at its call site in the profile construction (exact placement finalized against the real code). The seeded diff shows plausible refactor work and never states the correct relation.",
+      "reason": "Stage E inventory shows tolerancing.py with cycloid_clearance at the pinned commit, so the seed cannot 'introduce' the term; it must modify its application."
+    },
+    {
+      "op": "replace",
+      "path": "/grader_plan/checks/1",
+      "value": {
+        "name": "full_cycle_zero_interference",
+        "method": "Load the rebuilt solids with the locked OCCT/STEP reader; place all parts at 72 evenly spaced input angles (5-degree steps) using the grader's frozen kinematic placement — the seeded parametric placement rules captured at seeding time and evaluated per configuration (part lists and counts follow each configuration; solver edits to placement code are never trusted) — and compute the exact boolean intersection volume for every distinct part pair at every sampled angle.",
+        "pass_condition": "Maximum per-pair intersection volume over all pairs and angles is <= 1e-3 mm^3, with the author calibrating the threshold so the seeded baseline's worst measured overlap is >= 10x the threshold and the pinned-healthy build is <= 0.1x of it; the author verifies boolean repeatability for touching (near-zero-clearance) contact under the locked OCCT before freezing."
+      },
+      "reason": "Resolve the placement-snapshot ambiguity for held-out configurations and require contact-repeatability verification before the threshold is frozen."
+    },
+    {
+      "op": "replace",
+      "path": "/grader_plan/checks/4",
+      "value": {
+        "name": "held_out_configs",
+        "method": "Rebuild from the solver's sources under two grader-private configurations (config 1: different roller count and eccentricity within solver.py's design rules, single disc; config 2: different bearings drawn from the capability the seeded S3 commit adds, built as a two-disc gearbox that exercises the multi-disc paths already present at the pinned head), then apply the full_cycle_zero_interference, clearance_windows, and solid_validity_and_interfaces methods to each with the frozen placement rules evaluated for that configuration. Configs are authored so they fail on seeded sources via the defects, and config 2 additionally fails on the pinned pre-seed commit because the S3-added capability does not exist there; the author demonstrates both failures before packaging.",
+        "pass_condition": "Both configurations build, export, and pass the interference, window, and solid/interface checks."
+      },
+      "reason": "Tie config 2's anti-rollback failure to a capability genuinely absent at the pinned commit, since multi-disc support is already merged at fe02c50, and make the placement evaluation per-configuration explicit."
+    },
+    {
+      "op": "replace",
+      "path": "/grader_plan/checks/5",
+      "value": {
+        "name": "export_consistency",
+        "method": "Self-consistency guard between the submitted kit and the final sources: rebuild the default kit from the solver's final sources into a scratch directory and compare each artifact against the solver's exported file using STEP-timestamp-insensitive geometric invariants (solid volume relative tolerance 1e-4, bounding box absolute tolerance 1e-3 mm, face count within +/-2).",
+        "pass_condition": "All kit files match the fresh rebuild; a submitted kit inconsistent with the final sources (foreign, hand-edited, or other-configuration geometry) fails. Known limitation: the reference repair restores pinned-intended geometry, so the shipped pre-refactor kit may match a correct rebuild and a skipped regeneration can then be undetectable by this check; the author measures stale-kit-vs-reference-rebuild during validation and records the outcome (see open_risks)."
+      },
+      "reason": "The claim that the stale shipped kit necessarily differs from a fresh build is unsupported: the reference repair restores pinned-intended geometry, so the pre-refactor kit can coincide with a correct rebuild; reframe the check honestly as self-consistency."
+    },
+    {
+      "op": "replace",
+      "path": "/grader_plan/important_failure_cases/7",
+      "value": "Leaving the stale shipped kit in place without regenerating: fails export_consistency whenever a rebuild from the final sources differs from the shipped pre-refactor geometry; because the reference repair restores pinned-intended geometry, the author measures whether the shipped kit coincides with the reference rebuild and records the outcome rather than assuming rejection.",
+      "reason": "Replace the unconditional stale-kit rejection claim with the measured, conditional behavior."
+    },
+    {
+      "op": "replace",
+      "path": "/validation_plan/untouched_environment_fails",
+      "value": "Plan: on a pristine task copy, acceptance_check.py reports interference/window violations at specific pairs and angles (author records the actual signature after seeding), the recorded test set fails its geometry checks, and the grader's interference and window checks fail at the default configuration. Mutation checks the grader must reject: (a) a uniform disc shrink (e.g., -0.2 mm) passes interference but violates the engagement minimum-clearance window; (b) a profile-only fix leaves the output-roller/disc-hole mid-cycle collision; (c) a holes-only fix leaves the disc/needle-roller window violation; (d) git reset --hard to the pinned commit passes the default configuration but fails held-out configuration 2; (e) submitting the stale shipped kit unchanged fails export_consistency whenever a rebuild from the final sources differs from the shipped pre-refactor geometry — the author measures this during validation (the reference repair restores pinned-intended geometry, so coincidence is possible) and records whether a skipped regeneration is detectable; (f) editing acceptance_check.py, envelope.py, or the tests fails acceptance_tooling_integrity; (g) deleting or hollowing a part fails part_completeness and solid_validity_and_interfaces; (h) redefining placement kinematics leaves exported geometry failing the frozen-placement checks.",
+      "reason": "Make validation item (e) consistent with the reframed export_consistency check and the measured coincidence limitation."
+    },
+    {
+      "op": "replace",
+      "path": "/expected_deliverable",
+      "value": "The solver's final /app workspace containing: (1) repaired generator sources under part_generation_fcns/ (edits confined to generator modules; acceptance_check.py, docs/design-tolerances.md, part_generation_fcns/envelope.py and the three test_*.py files byte-identical to their shipped state), and (2) the freshly regenerated default-configuration STEP kit at the repo's export paths under steps/gearbox/ — the 19 kit files inventoried there at the pinned commit, plus any additional default-config exports the build writes (e.g., a disc or full-assembly STEP); the author confirms the complete export set from paths.py and the export call sites before grader_plan.artifacts is frozen (see open_risks) — geometrically identical to a clean rebuild from the final sources within the export_consistency tolerances. Hidden verification rebuilds from the solver's sources for the default and two held-out configurations and independently re-checks interference, clearance windows, solid validity, and interface dimensions.",
+      "reason": "Remove the overclaim that the 19 inventoried files are the complete confirmed kit; the export set is explicitly unconfirmed in open_risks and the disc/full-assembly exports may also be written."
+    },
+    {
+      "op": "replace",
+      "path": "/solver_instructions",
+      "value": "CRAP (/app) is the robotics team's parametric cycloidal-reducer generator: from a gearbox configuration (bearings, motor, ratio, eccentricity, roller radius) it builds every part as solid CAD with build123d — housing base and top, cycloid disc(s), eccentric insert, roller-based output, caps, bearings, bolts — checks the assembly for collisions over a full turn of the input, and exports STEP files under steps/gearbox/. Everything is in millimetres and the machine is offline; build123d and its OCCT dependency are preinstalled.\n\nSince the tolerancing refactor was merged, our assembly checks fail: the generated part set collides or loses its fits somewhere during the input rotation, and an earlier quick patch only held at the default configuration. Repair the generator so the default-configuration part set assembles and turns interference-free across the whole eccentric cycle — zero solid-body interference between every pair of parts, clearances inside the windows in docs/design-tolerances.md (both collisions and over-loosened geometry that breaks engagement fail), and valid watertight solids with correct interface dimensions (bearing bores, roller bolt holes, cap fits) — then export the regenerated STEP kit to the repo's normal output paths.\n\nRun `python acceptance_check.py` to build the default configuration from the current sources and get a report of failing part pairs and the input angles where they violate the windows; `python acceptance_check.py --config PATH` checks an alternative configuration from a JSON spec file. Also available: the repo's tests (test_cycloid.py, test_envelope.py, test_solver.py), README, the tolerance note, the stale pre-refactor STEP kit under steps/ (do not treat it as a reference answer), and full git history; the recently merged tolerancing refactor is the suspected origin of the regression.\n\nConstraints: the generator must stay config-driven — your sources will be rebuilt from scratch under other parameter sets (different roller/pin counts, bearings, eccentricity, disc count) and re-checked with the same criteria, so hardcoding default-configuration dimensions will fail; use the repo's own tooling (README, solver.py, classdefs.py) to build and check other configurations locally. Hidden configurations are expressed using the repo's existing configuration interface (the spec fields of classdefs.py/solver.py), so keep that interface working unchanged. The mechanism's kinematic convention (input rotation, eccentric orbit, ratio) is fixed design intent — repair the parts, not the motion. Do not modify acceptance_check.py, docs/design-tolerances.md, part_generation_fcns/envelope.py, or the test files; verification uses pristine copies of them. Repairs belong in the generator sources. Deliverable: repaired sources plus the freshly exported default-configuration STEP kit under steps/gearbox/.",
+      "reason": "Disclose that hidden configurations use the repo's existing configuration vocabulary so a field rename cannot become an unfair hidden-rebuild failure."
+    },
+    {
+      "op": "replace",
+      "path": "/dependency_graph/nodes/3/result",
+      "value": "Derived eccentricity-compensated output hole-circle relation: the disc hole circle and output roller circle must be offset by the eccentricity (sign/direction per rotation convention, derived from the repo's own construction and verified numerically over the cycle), so the roller-in-hole fit stays within the documented clearance window through the cycle",
+      "reason": "The 'rollers stay centered' claim is unsupported by the supplied evidence and conflicts with the window-based acceptance framing; restate the purpose as window compliance."
+    },
+    {
+      "op": "replace",
+      "path": "/open_risks/1",
+      "value": "BLOCKING: baseline health is unknown (Stage E ran no tests). Author action: run the three test scripts and a full-turn check at the pinned commit, record results, and fix or exclude failing checks with a recorded rationale before seeding; if any check is excluded, mirror the final authoritative test set in the solver-facing instructions so the solver is not chasing a pre-existing failure the grader ignores.",
+      "reason": "The recorded baseline decision must be visible to the solver, since solver_is_told says the tests must pass and the grader grades only the recorded set."
+    },
+    {
+      "op": "add",
+      "path": "/open_risks/-",
+      "value": "NON-BLOCKING: export_consistency cannot assume the stale shipped kit differs from a correct rebuild — the reference repair restores pinned-intended geometry, so the pre-refactor kit may match the reference rebuild and a skipped regeneration would then be undetectable. Author action: measure stale-kit vs reference-rebuild invariants (volume, bounding box, face count) during validation and record whether a skipped regeneration is detectable; export_consistency remains a self-consistency guard between the submitted kit and the final sources.",
+      "reason": "Record the measurable limitation behind the reframed export_consistency check."
+    },
+    {
+      "op": "add",
+      "path": "/open_risks/-",
+      "value": "NON-BLOCKING: healthy cycloidal geometry may touch rollers (near-zero clearance) at some cycle angles, where exact OCC booleans can yield tiny nondeterministic slivers. Author action: measure the pinned-healthy clearance profile, verify boolean-volume repeatability at contact under the locked OCCT version, and set the interference threshold and minimum-clearance bounds so touching-but-not-overlapping contact passes deterministically; freeze thresholds only after healthy-vs-threshold margins are measured.",
+      "reason": "Contact-level geometry is the boundary case for both the interference threshold and the engagement window minimum; the calibration must be measured, not assumed."
+    }
+  ]
+}

@@ -1,0 +1,175 @@
+{
+  "decision": "revise",
+  "findings": [
+    {
+      "severity": "major",
+      "location": "/grader_plan/checks/0/pass_condition",
+      "issue": "clean_rebuild_default only requires the current 19 artifact paths, but open_risks records that the true default export set is unconfirmed (a steps/gearbox/cycloid.step or full-assembly export plausibly sits among the 4 oversized files Stage E omitted). A clean rebuild that silently omits a kit member outside the listed 19 would pass, and part_completeness is keyed to the same list, so the core repaired disc export could go entirely unchecked.",
+      "action": "Extend the pass condition to require the produced export set to equal the complete author-confirmed default-config export set from paths.py and the export call sites, not just the currently listed paths."
+    },
+    {
+      "severity": "major",
+      "location": "/grader_plan/checks/1/method",
+      "issue": "full_cycle_zero_interference and the downstream clearance_windows can pass vacuously if a rebuilt configuration omits an expected part (e.g., output rollers removed under a held-out config): the pairwise and monitored-fit computations then have no failing pair to report. important_failure_cases claims part deletion is rejected, but part_completeness only covers the default kit.",
+      "action": "Add an expected-inventory assertion (part types and instance counts derived from the seeded config semantics) before placement, with missing expected parts failing the check."
+    },
+    {
+      "severity": "major",
+      "location": "/grader_plan/checks/3/method",
+      "issue": "solid_validity_and_interfaces recomputes interface nominals 'from the configuration semantics of classdefs.py/tolerancing.py', but classdefs.py is solver-editable; without pinning the semantics to the seeded tree, a solver could redefine config data so that wrong interface dimensions match a recomputed nominal and pass.",
+      "action": "State that the nominal semantics are captured from the seeded tree at seeding time, the same frozen-at-seeding principle already applied to the placement snapshot."
+    },
+    {
+      "severity": "minor",
+      "location": "/grader_plan/checks/7/pass_condition",
+      "issue": "repo_tests_pass hard-codes 'All three exit 0' while also deferring to the author's recorded baseline decision; if any pinned test is excluded at baseline (open_risks flags baseline health as unknown), the check becomes self-contradictory and unimplementable.",
+      "action": "Reword to require every test in the author's recorded authoritative test set to exit 0, with the set fixed at baseline and disclosed via solver_instructions."
+    },
+    {
+      "severity": "minor",
+      "location": "/grader_plan/checks/9/method",
+      "issue": "source_edit_scope ignores 'untracked build debris' but not untracked scratch files; a solver who leaves an investigation script in /app would fail an otherwise-clean scope check for a change that cannot affect grading.",
+      "action": "Clarify that only tracked-file modifications are classified and untracked files are ignored."
+    },
+    {
+      "severity": "major",
+      "location": "/environment_plan/files/acceptance_check.py",
+      "issue": "The harness's geometry state is unspecified. tolerancing.py states fits are export-time and the nominal model has none, so a sweep over the nominal assembly reads near-zero clearances everywhere and cannot share the grader's window constants, which are applied to exported (toleranced) solids; the visible harness and hidden grader would then judge different geometry and their verdicts could diverge.",
+      "action": "Pin the harness to the same export-path (toleranced) geometry the grader checks and require the author to confirm from the pinned code which entry point applies the fit offsets before sweeping."
+    },
+    {
+      "severity": "minor",
+      "location": "/environment_plan/files/part_generation_fcns/cycloid_step.py",
+      "issue": "The S2 functional description asserts the compensation takes the form of an eccentricity 'offset' on the hole circle, but no file bodies have been read; seeding S2 per the assumed form could contradict whatever the pinned clean code actually encodes (e.g., a radius oversize or a different relation), making the seed and the repair target mismatched.",
+      "action": "Hedge to 'pinned eccentricity compensation, exact form confirmed against the pinned code' while keeping the zero-pose signature as the designed expectation subject to recorded validation."
+    },
+    {
+      "severity": "major",
+      "location": "/dependency_graph/nodes/holes (via /open_risks/0)",
+      "issue": "The holes node, the s_map->holes edge, and the fixed solver_must_derive item assert the offset relation and the clean-at-zero/mid-cycle-colliding signature, but no code has been read to confirm either; the graph is preserved, yet the author actions in open_risks do not name these two specific confirmations, so a seed could be built on an unverified kinematic hypothesis.",
+      "action": "Extend open_risks item 0 to require (a) confirming the compensation form/sign against the pinned code before seeding S2, aligning the holes node evidence and s_map->holes edge and escalating the fixed solver_must_derive wording if the pinned form differs, and (b) recording the actual seeded failure signature and updating the designed clean-at-zero pattern in the graph if it differs."
+    },
+    {
+      "severity": "minor",
+      "location": "/open_risks/9",
+      "issue": "The export_consistency item leaves option (b) (re-export the shipped kit from the seeded broken tree) open, but the fixed solver_is_told describes the kit as 'the stale pre-refactor STEP kit'; option (b) would make that fixed disclosure false and misdirect solvers who consult the kit as the healthy baseline, an unfairness the fixed information array cannot be edited to repair.",
+      "action": "Resolve to option (a) with the rationale recorded, keep export_consistency as a self-consistency guard graded on outcomes, and retain the measurement duty for stale-kit vs reference-rebuild invariants."
+    },
+    {
+      "severity": "minor",
+      "location": "/validation_plan/environment_checks/2",
+      "issue": "The grader runtime risk lacks concrete sizing: with hardware instances repeated per roller the placed-body count is roughly 20-40, giving on the order of 2e2-8e2 distinct pairs times 72 angles times 3 configurations (about 4e4-1.7e5 OCC boolean evaluations plus clearance queries) before filtering, which the 45-minute provisional budget cannot absorb unfiltered.",
+      "action": "Add the workload arithmetic and the measured pre-filtering duty (bbox overlap, z-range, symmetry dedup in grader-private code) to the resources check."
+    }
+  ],
+  "changes": [
+    {
+      "location": "/grader_plan/checks/0/pass_condition",
+      "reason": "The artifact list is provisional (open_risks); grade the confirmed export set so a rebuild cannot omit the core repaired part while passing the listed paths."
+    },
+    {
+      "location": "/grader_plan/checks/1/method",
+      "reason": "Prevent vacuous passes when a rebuilt configuration omits an expected part, which part_completeness (default kit only) does not cover for held-out configurations."
+    },
+    {
+      "location": "/grader_plan/checks/3/method",
+      "reason": "classdefs.py is solver-editable; freeze the interface-nominal semantics at seeding time so redefining config data cannot make wrong interface dimensions pass."
+    },
+    {
+      "location": "/grader_plan/checks/7/pass_condition",
+      "reason": "Resolve the contradiction between the hard 'All three exit 0' claim and the recorded baseline decision when a pinned test is excluded."
+    },
+    {
+      "location": "/grader_plan/checks/9/method",
+      "reason": "A solver leaving untracked scratch files in /app must not fail an otherwise-clean scope check."
+    },
+    {
+      "location": "/environment_plan/files/contents_or_generation_notes (acceptance_check.py)",
+      "reason": "Pin the harness to the toleranced export-path geometry so the solver-visible proxy and the hidden OCC grader judge the same geometry state and share the window constants."
+    },
+    {
+      "location": "/environment_plan/files/contents_or_generation_notes (part_generation_fcns/cycloid_step.py)",
+      "reason": "The offset form of the eccentricity compensation is a hypothesis; S2 must be seeded as removal of whatever the pinned code actually does."
+    },
+    {
+      "location": "/open_risks/0",
+      "reason": "Name the two unverified assumptions that drive S2 seeding and the holes-node signature so the author resolves them against the actual code before freezing."
+    },
+    {
+      "location": "/open_risks/9",
+      "reason": "Resolve the open option: option (b) contradicts the fixed solver_is_told kit description, so adopt option (a) and record the measurement duty."
+    },
+    {
+      "location": "/validation_plan/environment_checks/2",
+      "reason": "Make the grader runtime risk concrete with the pairwise workload arithmetic so the pre-filtering calibration has a measurable target."
+    }
+  ],
+  "edits": [
+    {
+      "op": "replace",
+      "path": "/grader_plan/checks/0/pass_condition",
+      "value": "Build exits 0 and every path in grader_plan.artifacts exists, is non-empty, and parses as ISO-10303-21 STEP; additionally, the produced file set under the export paths equals the complete default-config export set the author confirms from paths.py and the export call sites (see open_risks), so a rebuild that silently omits a kit member — e.g., the disc or full-assembly export, if the pinned build writes one — fails even though the currently listed 19 paths are present.",
+      "reason": "The artifact list is provisional (open_risks); grade the confirmed export set so a rebuild cannot omit the core repaired part while passing the listed paths."
+    },
+    {
+      "op": "replace",
+      "path": "/grader_plan/checks/1/method",
+      "value": "Load the rebuilt solids with the locked OCCT/STEP reader; before placement, assert the rebuilt part inventory — part types and instance counts — matches the configuration's expected inventory derived from the seeded config semantics, so a missing expected part fails this check rather than leaving the pairwise and window checks vacuously green; then place all parts at 72 evenly spaced input angles (5-degree steps) using the grader's frozen kinematic placement — the seeded parametric placement rules captured at seeding time and evaluated per configuration (part lists and counts follow each configuration; solver edits to placement code are never trusted) — and compute the exact boolean intersection volume for every distinct part pair at every sampled angle.",
+      "reason": "Prevent vacuous passes when a rebuilt configuration omits an expected part, which part_completeness (default kit only) does not cover for held-out configurations."
+    },
+    {
+      "op": "replace",
+      "path": "/grader_plan/checks/3/method",
+      "value": "Import each exported part and assert one closed valid solid per part; independently recompute the config-derived interface dimensions (bearing bore diameters, output roller bolt-hole circle diameter and hole count, cap fits) in grader-private code from the configuration semantics of classdefs.py/tolerancing.py as captured from the seeded tree at seeding time — the same frozen-at-seeding principle as the placement snapshot, so solver edits to config data cannot redefine the expected interfaces — computing the nominal under the same export-time fit conventions the repaired generator is required to keep (a toleranced fit grows or shrinks a fitted radius, so a measured fitted dimension equals the raw nominal plus the intended fit offset, not the raw nominal); then measure the corresponding geometry on the imported solids with stated per-interface conventions: which surface and axis define each measurement, and, for the output roller hole circle, diameter and count measured in a form invariant to the eccentricity-compensated circle offset (the offset itself is enforced by clearance_windows, not by this check).",
+      "reason": "classdefs.py is solver-editable; freeze the interface-nominal semantics at seeding time so redefining config data cannot make wrong interface dimensions pass."
+    },
+    {
+      "op": "replace",
+      "path": "/grader_plan/checks/7/pass_condition",
+      "value": "Every test in the author's recorded authoritative test set exits 0 — the set is fixed at baseline before seeding and disclosed to the solver via solver_instructions per open_risks (if the pinned baseline is healthy the set is all three); the author first demonstrates the reference repair passes the recorded set unchanged.",
+      "reason": "Resolve the contradiction between the hard 'All three exit 0' claim and the recorded baseline decision when a pinned test is excluded."
+    },
+    {
+      "op": "replace",
+      "path": "/grader_plan/checks/9/method",
+      "value": "Diff the solver's sources against the seeded HEAD and classify changed paths, ignoring steps/ kit regeneration; only modifications to tracked files are classified — untracked scratch files and build debris are ignored and do not affect grading; additionally confirm git log still shows the seeded history (no history rewriting).",
+      "reason": "A solver leaving untracked scratch files in /app must not fail an otherwise-clean scope check."
+    },
+    {
+      "op": "replace",
+      "path": "/environment_plan/files/contents_or_generation_notes",
+      "match": {
+        "path": "acceptance_check.py"
+      },
+      "value": "Solver-visible. Standalone script (repo dependencies only). Default mode: builds the default configuration from the current generator sources into a temporary directory (never reading or overwriting steps/), runs the repo's fast full-turn clearance machinery (part_generation_fcns/envelope.py plus the gearbox.py placement) over the whole input cycle at fixed 2-degree sampling or the checker's native granularity (author confirms from envelope.py), and prints a deterministic per-pair/per-angle table: part pair, input angle, signed clearance in mm, violation type (interference, below-minimum, above-maximum) judged against the constants in docs/design-tolerances.md; exits non-zero on any violation. --config PATH builds an alternative configuration from a JSON file holding the repo's own spec fields (exact field set fixed by the author from classdefs.py/solver.py; default equals the shipped default configuration). Contains no diagnosis, cause hints, or correct relations. Geometry-state contract: the harness judges the same geometry state the grader checks — the repo's fits are export-time (tolerancing.py: 'Export-time fits. The nominal model has none'), so a sweep over the nominal assembly would read near-zero clearances everywhere and could not share the grader's window constants; the author confirms from the pinned code which build/export entry point applies the fit offsets and builds through it into the temp directory before sweeping. Clearance-resolution requirement: the harness's signed clearance readings must resolve every documented window width with comfortable margin; the author validates this before the harness is frozen (it is sha256-protected thereafter), and if the envelope primitives cannot resolve a window — the cycloid disc is a point-sampled prism in envelope.py, so prism-vs-roller clearances are sample-limited — the harness judges that fit with exact OCCT distance queries from the preinstalled build123d while keeping the fast envelope sweep for the coarse pass/fail table. The author validates the harness fails on the seeded tree and passes on the reference repair.",
+      "reason": "Pin the harness to the toleranced export-path geometry so the solver-visible proxy and the hidden OCC grader judge the same geometry state and share the window constants."
+    },
+    {
+      "op": "replace",
+      "path": "/environment_plan/files/contents_or_generation_notes",
+      "match": {
+        "path": "part_generation_fcns/cycloid_step.py"
+      },
+      "value": "Solver-visible. Seed S1 touches the profile construction; seed S2 touches the output-hole circle computation, dropping the pinned eccentricity compensation so the output fits only at the zero pose — the compensation's exact form (hole-circle offset, radius oversize, or equivalent) and sign are confirmed against the pinned code before seeding, and the actual seeded failure signature is recorded (see open_risks). The pre-seed (pinned) versions of these functions are clean and window-compliant; the author finalizes exact lines after reading the pinned code.",
+      "reason": "The offset form of the eccentricity compensation is a hypothesis; S2 must be seeded as removal of whatever the pinned code actually does."
+    },
+    {
+      "op": "replace",
+      "path": "/open_risks/0",
+      "value": "BLOCKING: Stage E returned file metadata only (no bodies), so defect placement, the envelope.py sweep API's pair/angle reporting fidelity, and the exact build/export entry points are unconfirmed. Author action: read the pinned code (cycloid_step.py, tolerancing.py, output_step.py, gearbox.py, envelope.py, paths.py, README), place the seeded defects per the functional spec in reference_solution_plan, and confirm the harness can report per-pair/per-angle results (wrap per-angle invocations if the native sweep returns only pass/fail). Two placement-specific confirmations ride on this read: (a) the exact form and sign of the pinned eccentricity compensation between the output roller circle and the disc output-hole circle — the 'offset by the eccentricity' form asserted in the fixed solver_must_derive item and the holes node is a hypothesis until the code confirms it, and S2 must be seeded as removal of whatever the pinned code actually does; if the pinned form differs, align the holes node evidence and the s_map->holes edge with the code and escalate the solver_must_derive wording for a task-definition correction rather than seeding a mismatched defect; (b) record the actual seeded failure signature, and if it differs from the designed clean-at-zero/mid-cycle-colliding pattern, update the holes node evidence and that edge before freezing.",
+      "reason": "Name the two unverified assumptions that drive S2 seeding and the holes-node signature so the author resolves them against the actual code before freezing."
+    },
+    {
+      "op": "replace",
+      "path": "/open_risks/9",
+      "value": "RESOLVED TO OPTION (a): export_consistency stays a self-consistency guard between the submitted kit and the final sources, and the shipped kit remains the pinned pre-refactor export set. Rationale: the fixed solver_is_told describes the kit as 'the stale pre-refactor STEP kit'; re-exporting it from the seeded broken tree (the earlier option b) would make that fixed disclosure false and misdirect solvers who consult the kit as the healthy baseline, so option (b) is rejected. Consequence, recorded: the reference repair restores pinned-intended geometry, so the stale kit may coincide with a correct rebuild and a skipped regeneration can then be undetectable; if the measured invariants coincide, a skipped regeneration is materially harmless (the submitted geometry is already correct) and is accepted rather than papered over with process checks, keeping grading outcome-based. Author action: measure stale-kit vs reference-rebuild volume/bbox/face-count invariants during validation and record whether the kits coincide; if they diverge beyond the stated tolerances, export_consistency additionally rejects a skipped regeneration.",
+      "reason": "Resolve the open option: option (b) contradicts the fixed solver_is_told kit description, so adopt option (a) and record the measurement duty."
+    },
+    {
+      "op": "replace",
+      "path": "/validation_plan/environment_checks/2",
+      "value": "Resources: author measures one full reference solve and one full grader run (three configuration rebuilds, sweeps, OCC booleans); provisional budgets are solver session >= 3x the measured reference solve and grader run <= 45 minutes, with calibration actions to reduce sampled-angle count or add a bounding-box pair pre-filter if exceeded, keeping the discrimination margins intact. Size the pre-filter from the un-filtered workload before trusting the budget: with hardware instances repeated per roller the placed-body count is roughly 20-40, giving on the order of 2e2-8e2 distinct pairs x 72 angles x 3 configurations (about 4e4-1.7e5 OCC boolean evaluations plus clearance queries); the author measures the actual pair count, applies bbox-overlap, z-range, and symmetry-dedup filtering in grader-private code, and records the resulting runtime.",
+      "reason": "Make the grader runtime risk concrete with the pairwise workload arithmetic so the pre-filtering calibration has a measurable target."
+    }
+  ]
+}

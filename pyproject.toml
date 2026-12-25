@@ -7,7 +7,7 @@ name = "terminal-task-factory"
 version = "0.1.0"
 description = "Prototype architecture for generating terminal-agent tasks"
 requires-python = ">=3.10"
-dependencies = ["python-dotenv>=1.0", "openpyxl>=3.1", "PyYAML>=6.0"]
+dependencies = ["python-dotenv>=1.0", "openpyxl>=3.1", "PyYAML>=6.0", "pypdf>=5", "torch>=2.2", "transformers>=4.41,<6", "numpy>=1.24"]
 
 [project.optional-dependencies]
 stage-b = ["anthropic>=0.50", "mcp>=1.28,<2", "claude-agent-sdk>=0.2.140"]
@@ -25,6 +25,7 @@ py-modules = ["cli"]
 
 [tool.setuptools.package-data]
 memory = ["experience_cards.jsonl"]
+infra = ["operator_catalog.json"]
 
 [tool.setuptools.data-files]
 config = ["config/stage_agentlimits.yaml", "config/stage_modeltokenlimits.yaml"]

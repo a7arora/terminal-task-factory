@@ -43,7 +43,8 @@ def _safe_relative_path(value: Any) -> PurePosixPath:
         raise ValueError(f"Stage H file path must be a clean relative path: {value!r}")
     return path
 
-def _validate_approval(spec_path: Path, approval_status_path: Path) -> tuple[dict[str, Any], dict[str, Any]]:
+def _validate_approval(spec_path: Path, approval_status_path: Path,
+                       repository_selection: dict | None = None) -> tuple[dict[str, Any], dict[str, Any]]:
     status = json.loads(approval_status_path.read_text(encoding="utf-8"))
     allowed_statuses = {"spec_approved_by_reviser_loop", "spec_proceeding_after_review_limit"}
     if not isinstance(status, dict) or status.get("status") not in allowed_statuses:
@@ -65,7 +66,8 @@ def _validate_approval(spec_path: Path, approval_status_path: Path) -> tuple[dic
     # Stage H does not have the accepted idea at hand, so it checks the spec's own structure
     # Keep the sampled topic labels fixed while allowing later stages to refine
     # the requested outcome and challenge as the package is made buildable.
-    fixed_idea = {key: spec.get(key) for key in ("category", "subcategory")}
+    fixed_idea = {key: spec.get(key) for key in ("category", "subcategory", "solver_must_derive", "solver_is_told", "dependency_graph")}
+    fixed_idea["repository_selection"] = repository_selection
     _validate_spec(spec, fixed_idea)
     return spec, status
 
@@ -101,6 +103,20 @@ def _load_stage_g_review_context(status: dict[str, Any]) -> dict[str, Any]:
             for key in ("reviewer", "decision", "findings", "changes")
             if key in item
         })
+    generations = summary.get("generations", []) if isinstance(summary, dict) else []
+    for generation in generations:
+        if not isinstance(generation, dict):
+            continue
+        generation_number = generation.get("generation")
+        for review_type in ("spec_review_rounds", "information_review_rounds"):
+            for item in generation.get(review_type, []):
+                if not isinstance(item, dict):
+                    continue
+                review_rounds.append({
+                    "generation": generation_number,
+                    "review_type": review_type,
+                    **{key: item[key] for key in ("reviewer", "decision", "findings", "changes") if key in item},
+                })
     return {
         "stage_g_status": status.get("status"),
         "review_summary_status": summary.get("status") if isinstance(summary, dict) else None,
@@ -110,6 +126,11 @@ def _load_stage_g_review_context(status: dict[str, Any]) -> dict[str, Any]:
 
 def _implementation_validation(value: dict[str, Any]) -> tuple[list[dict[str, str]], list[str]]:
     """Collect all detectable package-contract errors in one pass."""
+    from infra.json_validation import collect_issues
+    from stages.response_schemas import H_PACKAGE
+    issues = collect_issues(value, H_PACKAGE)
+    if issues:
+        return [], [f"{issue.path}: {issue.message}" for issue in issues]
     errors: list[str] = []
     expected = {"decision", "summary", "blocking_questions", "implementation_notes", "files"}
     if not isinstance(value, dict):
@@ -181,6 +202,22 @@ def _implementation_validation(value: dict[str, Any]) -> tuple[list[dict[str, st
         missing_roles = ROLES - roles_present
         if missing_roles:
             errors.append(f"ready Stage H result is missing file roles: {sorted(missing_roles)}")
+
+        summaries = [
+            item for item in files
+            if item["role"] == "authoring" and item["path"] == "plain_language_summary.md"
+        ]
+        if len(summaries) != 1:
+            errors.append("ready Stage H result must include exactly one authoring/plain_language_summary.md")
+        else:
+            bullet_lines = [
+                line for line in summaries[0]["content"].splitlines()
+                if re.match(r"^-\s+\S", line)
+            ]
+            if not 10 <= len(bullet_lines) <= 20:
+                errors.append(
+                    "authoring/plain_language_summary.md must contain 10 to 20 Markdown bullets using '- '"
+                )
 
         manifests = [x for x in files if x["role"] == "authoring" and x["path"] == "verification.json"]
         if len(manifests) != 1:

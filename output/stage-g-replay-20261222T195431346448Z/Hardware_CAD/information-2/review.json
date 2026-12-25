@@ -1,0 +1,96 @@
+{
+  "decision": "revise",
+  "findings": [
+    {
+      "severity": "minor",
+      "location": "/dependency_graph/nodes/0/evidence",
+      "issue": "The s_map evidence asserts 'the repo's tests corroborate the regression' as fact, but baseline test health is unknown (Stage E ran no tests) and the seeded defects may be masked under test entry points: test_solver.py drives solve(), whose nudge-on-failure loop can auto-correct, and test_cycloid.py's profile sanity check need not catch a clearance-window violation. The graph should not claim corroboration the environment plan does not establish.",
+      "action": "Replace the node evidence with conditional wording: the harness is the sole source of the signature; test corroboration is author-validated at seeding (open_risks baseline and nudge-loop actions). No edge or boundary arrays change."
+    },
+    {
+      "severity": "minor",
+      "location": "/dependency_graph/nodes/3 (holes) and edge s_map->holes",
+      "issue": "The node and edge assume the compensation form 'disc hole circle offset from the output roller circle by the eccentricity', which open_risks explicitly flags as a hypothesis until the pinned code confirms the actual compensation form (offset, radius oversize, or equivalent). No solver-visible planned file states this relation, so disclosure is clean; the risk is a seed-vs-node mismatch only.",
+      "action": "No spec edit: solver_must_derive is fixed and states the same form, so the graph stays consistent with the boundary. The existing open_risks author action (confirm the pinned form, seed S2 as removal of whatever the pinned code does, and align the holes node evidence and s_map->holes edge only if the pinned form contradicts the fixed must_derive item) remains the resolution path; recorded here as empirical uncertainty for author validation."
+    },
+    {
+      "severity": "minor",
+      "location": "/environment_plan/files (acceptance_check.py, docs/design-tolerances.md)",
+      "issue": "The s_map node's evidentiary value rides on two unvalidated harness properties: building through the entry point that applies export-time fit offsets (otherwise the nominal-assembly sweep reads near-zero clearances and the window constants are unjudgeable) and clearance readings that resolve every documented window width (envelope.py point-samples the cycloid disc as a prism). Neither has been executed.",
+      "action": "No edit in this stage: both validation requirements are already specified in the file notes (geometry-state contract, clearance-resolution requirement) and open_risks; recorded as empirical uncertainty for author validation without claiming execution."
+    }
+  ],
+  "restart_feedback": null,
+  "dependency_audit": [
+    {
+      "from": "s_map",
+      "to": "origin",
+      "verdict": "supported",
+      "evidence": "The planned solver-visible harness acceptance_check.py rebuilds fresh geometry into a temp dir and prints a deterministic per-pair/per-angle violation table against docs/design-tolerances.md constants, so the failing-pair/angle signature is obtainable by execution; the seeded git history (pinned parent plus 2-3 refactor commits, clean tree at last seeded commit) is in-repo and readable for attribution.",
+      "shortcut": "The refactor diff is directly readable and solver_is_told names the tolerancing refactor as the suspected origin, so a solver could attribute by inspection alone; the signature remains necessary to know what 'broken' means, which refactor capabilities must survive, and to discriminate the two geometric defects; a wholesale revert is independently rejected by held-out configuration 2, which requires S3's capability."
+    },
+    {
+      "from": "s_map",
+      "to": "profile",
+      "verdict": "supported",
+      "evidence": "The harness's pair/angle table exposes the disc-vs-needle-roller angular window; the profile construction (cycloid_step.py cycloid_profile/profile_undercuts) and the tolerancing flow (tolerancing.py cycloid_clearance term) plus the refactor diff are all present in the workspace for tracing which term flips clearance to overlap. The environment plan's clearance-resolution requirement (exact OCCT distance queries where envelope prism sampling is too coarse) keeps the window observable.",
+      "shortcut": "Pure code reading surfaces several plausible clearance constants (hardware.py fits, spacers, bolt holes) with no evidence which produces contact; a geometric diff against a stale pre-refactor disc export (if the shipped kit contains one) shows a shape delta but not the responsible term in the repo's parameter flow; uniform shrink is rejected by the engagement minimum-clearance window and held-out rebuilds."
+    },
+    {
+      "from": "s_map",
+      "to": "holes",
+      "verdict": "supported",
+      "evidence": "The harness's full-cycle sweep (0-360 input angles) yields the clean-at-zero/colliding-away-from-zero output pattern that distinguishes a kinematic compensation defect from a static fit defect; the relevant code surfaces (cycloid_step.py output_holes, output_step.py) and the repo's rotation convention are inspectable, and docs/design-tolerances.md provides the roller-in-hole window the fix must hold.",
+      "shortcut": "A single-pose check or static reasoning misses the mid-cycle collision; the stale pre-refactor kit can suggest an intended offset at the default configuration, but per-part export frames, the code's own rotation convention, and held-out configurations (different eccentricity and roller counts) still force numeric verification over the cycle and a parametric implementation; the grader measures the hole circle offset-invariantly and enforces the offset via clearance_windows."
+    },
+    {
+      "from": "origin",
+      "to": "fix",
+      "verdict": "supported",
+      "evidence": "The seeded commit history plus the config vocabulary (classdefs.py, solver.py) and README define the refactor's legitimate capabilities (config plumbing, multi-disc support, window definitions) that the repair must preserve; environment_plan's anti-restore constraint interweaves S3 into the same modules as S1/S2 so no per-commit revert or module checkout from the pinned commit retains the capability.",
+      "shortcut": "A wholesale git reset or partial restore passes the default configuration but fails held-out configuration 2, which needs S3's capability; the author demonstrates this mutation before packaging; a from-scratch rewrite is a legal alternative but must re-derive the same relations and windows, which held-out re-tests verify."
+    },
+    {
+      "from": "profile",
+      "to": "fix",
+      "verdict": "supported",
+      "evidence": "docs/design-tolerances.md states the engagement min/max radial clearance (both bounds enforced), the harness judges below-minimum violations, and S1 is seeded as a re-plumbing of the existing tolerancing fit math at its call site, so the corrected relation is expressible as a config-derived term in the profile construction within the repo's parameter flow.",
+      "shortcut": "Uniformly shrinking the disc clears interference but violates the engagement minimum-clearance window (clearance_windows rejects it); hardcoding default dimensions fails held_out_configs and solid_validity_and_interfaces, which recompute fit-offset nominals from config semantics captured at seeding time."
+    },
+    {
+      "from": "holes",
+      "to": "fix",
+      "verdict": "supported",
+      "evidence": "The compensation must land on the correct expression (cycloid_step.py output_holes or output_step.py, per author confirmation against pinned code) with the repo's rotation convention; the harness's --config PATH mode lets the solver parametrically self-test, and the grader's 5-degree sweep plus held-out eccentricity/roller-count configurations catch a wrong sign, base radius, or hardcoded constant.",
+      "shortcut": "Public cycloidal-drive lore supplies the offset rule, but landing it on the wrong base radius or sign still collides mid-cycle, and hidden configurations re-expose any default-tuned constant; clearance_windows enforces the offset itself, so a lucky near-miss cannot pass."
+    },
+    {
+      "from": "fix",
+      "to": "verify",
+      "verdict": "supported",
+      "evidence": "acceptance_check.py rebuilds fresh geometry into a temp directory and re-sweeps the full cycle, the recorded test set re-runs unchanged, and --config PATH supports a locally generated non-default configuration, so the interacting profile and hole-circle corrections are co-validated on regenerated geometry rather than independent spot checks.",
+      "shortcut": "The shipped stale STEP exports do not reflect repaired sources and export_consistency compares the submitted kit to a fresh rebuild; sequential patches that each pass a spot check still collide or leave the windows when rebuilt together, and the verifier rebuilds from the solver's sources."
+    },
+    {
+      "from": "verify",
+      "to": "deliverable",
+      "verdict": "supported",
+      "evidence": "solver_instructions explicitly require exporting the regenerated default-configuration kit to the repo's normal output paths under steps/gearbox/, and clean_rebuild_default, part_completeness, and export_consistency enforce kit presence, non-degeneracy, and consistency with the final sources.",
+      "shortcut": "Passing the visible harness without regenerating and exporting leaves the deliverable incomplete and fails clean_rebuild_default's completeness condition; the known limitation that the stale kit may coincide with the reference rebuild is recorded and accepted as materially harmless, with the author measuring the invariants rather than assuming detection."
+    }
+  ],
+  "edits": [
+    {
+      "op": "replace",
+      "path": "/dependency_graph/nodes/0/evidence",
+      "value": "Acceptance harness (acceptance_check.py) wrapping the in-repo full-turn clearance checker (part_generation_fcns/envelope.py), run over freshly built current-generator output — the executed sweep is the sole source of the pair/angle failure pattern. The repo's tests are only a possible corroboration: baseline test health and whether the seeded defects survive solver.py's nudge loop under the test entry points are author-validated at seeding (see open_risks). The stale shipped STEP exports are orientation/baseline only: both acceptance failures are invisible in them, so they cannot corroborate the signature.",
+      "reason": "The previous evidence asserted test corroboration as fact although baseline health and nudge-loop masking are unvalidated author actions; conditional wording keeps the graph supported by planned observations only."
+    }
+  ],
+  "changes": [
+    {
+      "location": "dependency_graph",
+      "reason": "The previous evidence asserted test corroboration as fact although baseline health and nudge-loop masking are unvalidated author actions; conditional wording keeps the graph supported by planned observations only."
+    }
+  ]
+}

@@ -1,0 +1,30 @@
+{
+  "spec": [
+    {
+      "decision": "revise",
+      "repair_used": false
+    },
+    {
+      "decision": "revise",
+      "repair_used": false
+    },
+    {
+      "decision": "revise",
+      "repair_used": false
+    }
+  ],
+  "information": [
+    {
+      "decision": "revise",
+      "repair_used": false
+    },
+    {
+      "decision": "revise",
+      "repair_used": false
+    },
+    {
+      "decision": "revise",
+      "repair_used": false
+    }
+  ]
+}

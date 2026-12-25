@@ -1,6 +1,9 @@
 """Stage H task-package generation and verification orchestration."""
 from __future__ import annotations
 
+from infra.stage_h_environment import task_authoring_profile
+from infra.stage_h_dependencies import effective_environment_plan
+
 import json
 import hashlib
 from datetime import datetime, timezone
@@ -14,6 +17,7 @@ from infra.repository_source import (
     stage_e_repository_source,
 )
 from infra.pipeline_limits import agent_limits
+from infra.calibration import calibration_metadata
 
 
 def _write_json(path: Path, value: dict) -> None:
@@ -27,7 +31,7 @@ def _mark_package_status(output_dir: Path, status_value: str, report_path: Path 
     status["updated_at_utc"] = datetime.now(timezone.utc).isoformat()
     if report_path is not None:
         status["verification_report"] = str(report_path.resolve())
-    status["next_step"] = "Stage I refinement loop" if status_value == "implementation_verified" else "repair or review required"
+    status["next_step"] = "Stage I refinement loop" if status_value == "implementation_useable" else "repair or review required"
     _write_json(status_path, status)
     manifest_path = output_dir / "task-package" / "manifest.json"
     if manifest_path.is_file():
@@ -62,9 +66,12 @@ def _make_runtime_verifier(output_dir: Path, spec_path: Path, approval_status_pa
             "subcategory": spec["subcategory"], "source_spec": str(spec_path),
             "approval_status": approval.get("status"), "implementation_status": "generated_unverified",
             "files": manifest_files,
+            "environment_plan": effective_environment_plan(spec["environment_plan"], output_dir),
         }
         if source_repository is not None:
             manifest["source_repository"] = source_repository
+        if spec.get("history_plan") is not None:
+            manifest["history_plan"] = spec["history_plan"]
         _write_json(output_dir / "task-package" / "manifest.json", manifest)
         status_path = output_dir / "status.json"
         if not status_path.exists():
@@ -104,11 +111,24 @@ async def _verify_and_repair(output_dir: Path, spec_path: Path, approval_status_
     current = json.loads(status_path.read_text(encoding="utf-8"))
     if current.get("status") != "implementation_generated_unverified":
         return output_dir / "implementation-review.json"
+    manifest_path = output_dir / "task-package" / "manifest.json"
+
+    def sync_dependencies() -> None:
+        if manifest_path.is_file():
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            spec = json.loads(spec_path.read_text(encoding="utf-8"))
+            manifest["environment_plan"] = effective_environment_plan(spec["environment_plan"], output_dir)
+            _write_json(manifest_path, manifest)
+
+    sync_dependencies()
     _mark_package_status(output_dir, "implementation_verifying")
     first_report = run_package_verification(output_dir, output_dir / "verification" / "initial")
     first = json.loads(first_report.read_text(encoding="utf-8"))
+    if first.get("infrastructure_error"):
+        from infra.setup_diagnostics import InfrastructureError
+        raise InfrastructureError(first["infrastructure_error"])
     if first.get("automated_status") == "passed":
-        _mark_package_status(output_dir, "implementation_verified", first_report)
+        _mark_package_status(output_dir, "implementation_useable", first_report)
         return output_dir / "task-package" / "manifest.json"
 
     _mark_package_status(output_dir, "implementation_repairing", first_report)
@@ -129,11 +149,15 @@ async def _verify_and_repair(output_dir: Path, spec_path: Path, approval_status_
         _write_json(output_dir / "repair-agent-error.json", repair_error)
     # This final run is deliberately fresh and read-only. It becomes the sole gate
     # for whether the package can proceed to the renamed Stage I.
+    sync_dependencies()
     final_report = run_package_verification(output_dir, output_dir / "verification" / "final")
     final = json.loads(final_report.read_text(encoding="utf-8"))
+    if final.get("infrastructure_error"):
+        from infra.setup_diagnostics import InfrastructureError
+        raise InfrastructureError(final["infrastructure_error"])
     if repair_error:
         _write_json(output_dir / "repair-agent-error.json", repair_error)
-    final_status = "implementation_verified" if final.get("automated_status") == "passed" else "implementation_unverified"
+    final_status = "implementation_useable" if final.get("automated_status") == "passed" else "implementation_unuseable"
     _mark_package_status(output_dir, final_status, final_report)
     return output_dir / "task-package" / "manifest.json"
 
@@ -145,6 +169,7 @@ async def run_task_package_generation(
     *,
     stage_e_report: dict[str, Any] | None = None,
     progress: Callable[[dict[str, Any]], None] | None = None,
+    calibration_version: str | None = "v1",
 ) -> Path:
     from ._generation_claude import run_task_package_generation_claude
 
@@ -156,7 +181,7 @@ async def run_task_package_generation(
         )},
         "path": "workspace/repository",
         "checked_out_commit_sha": source["pinned_commit_sha"],
-        "git_metadata_included": False,
+        "git_metadata_included": bool(task_authoring_profile(source, json.loads(spec_path.read_text(encoding="utf-8")).get("history_plan")).get("include_git_history")),
         "maximum_total_bytes": MAX_SOURCE_REPOSITORY_BYTES,
         "maximum_file_bytes": MAX_SOURCE_FILE_BYTES,
     }
@@ -164,5 +189,23 @@ async def run_task_package_generation(
     await run_task_package_generation_claude(
         spec_path, approval_status_path, output_dir, verifier=verifier,
         stage_e_report=stage_e_report, progress=progress,
+        calibration_version=calibration_version,
     )
+    from .h_reviewer import run_h_reviewer
+
+    current = json.loads((output_dir / "status.json").read_text(encoding="utf-8"))
+    if current.get("status") == "implementation_generated_unverified":
+        await run_h_reviewer(output_dir, spec_path, approval_status_path, verifier, source_repository, progress)
+    metadata = calibration_metadata(calibration_version)
+    _write_json(output_dir / "calibration.json", metadata)
+    package_manifest_path = output_dir / "task-package" / "manifest.json"
+    if package_manifest_path.is_file():
+        package_manifest = json.loads(package_manifest_path.read_text(encoding="utf-8"))
+        package_manifest.update(metadata)
+        _write_json(package_manifest_path, package_manifest)
+    provenance_path = output_dir / "provenance.json"
+    if provenance_path.is_file():
+        provenance = json.loads(provenance_path.read_text(encoding="utf-8"))
+        provenance.update(metadata)
+        _write_json(provenance_path, provenance)
     return await _verify_and_repair(output_dir, spec_path, approval_status_path, verifier, progress)

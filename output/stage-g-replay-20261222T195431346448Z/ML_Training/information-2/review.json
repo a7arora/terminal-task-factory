@@ -1,0 +1,51 @@
+{
+  "decision": "approved",
+  "findings": [],
+  "restart_feedback": null,
+  "dependency_audit": [
+    {
+      "from": "state_inventory",
+      "to": "symptom_map",
+      "verdict": "supported",
+      "evidence": "The planned base/base_trainer.py writes only {model_state_dict, epoch} and uses mnt_best/not_improved_count without persisting them, so the slim checkpoint's key set, checkpoints/old_full.pt's full schema, and the slim-refactor diff plus deleted tests/test_resume_equivalence.py in git history jointly yield the five omitted streams; runs/ref_run.log and the buggy-resume log the solver produces with the documented --resume CLI carry the signatures that this inventory attributes to specific omissions.",
+      "shortcut": "No shipped artifact names causes: the logs contain only numbers, README.md keeps only the stale bit-exact claim, and no HEAD file lists the omitted state. old_full.pt hints the stream set but its embedded run identity (exp0, seed 7, step 453) still forces cross-checking against this codebase's trainer state, so skipping the inventory leaves attribution to guessing."
+    },
+    {
+      "from": "state_inventory",
+      "to": "boundary_semantics",
+      "verdict": "supported",
+      "evidence": "The inventory maps each stream to its consumption site visible in the planned code: the per-epoch permutation derived from a (seed, epoch) generator and the numpy flip draw in data_loader/data_loaders.py, torch dropout in model/tile_net.py, the global-step-driven warmup-cosine schedule in trainer/trainer.py, and mnt_best/not_improved_count in base/base_trainer.py — exactly the set whose restore-order, fast-forward, and repositioning rules the semantics node derives.",
+      "shortcut": "The generic model+optimizer+scheduler checklist cannot supply the rules: mid-epoch sample position, the separate numpy stream, and early-stop counters exist only in this codebase's inventory, no file enumerates them, and no resume/skip helper ships in the loader, so the rules stay derivable rather than lookup-based."
+    },
+    {
+      "from": "symptom_map",
+      "to": "boundary_semantics",
+      "verdict": "supported",
+      "evidence": "runs/ref_run.log and runs/preempted/train.log (steps 1-137 identical pre-stop) align at the boundary against a buggy-resume log the solver must generate via the documented CLI — the environment ships no post-resume log anywhere — producing the restart loss bump, LR restarting at warmup, global-step numbering restart, post-boundary drift, and the best line written despite no improvement, which respectively dictate moments restore, step fast-forward, order/position restore, and monitored-best round-trip.",
+      "shortcut": "Without aligning produced logs against the golden baseline at step 137, drift from a re-seeded sampler is indistinguishable from drift from unrestored dropout/flip draws, so a single-cause fix still fails hidden resume points and chained resumes; solver_is_told reports only the symptoms, never the symptom-to-cause mapping."
+    },
+    {
+      "from": "boundary_semantics",
+      "to": "repair",
+      "verdict": "supported",
+      "evidence": "The seeded regression in base/base_trainer.py (resume restores model and epoch only, restarts the in-progress epoch at batch 0, resets the global step) and the visible consumption sites make the ordering requirement concrete: restore all streams before the epoch iterator is created and before any flip/dropout draw, evaluate the pure-function schedule at the saved global step, and skip consumed batches by direct indexing under the (seed, epoch) permutation, with full-format position fields interpreted via the documented epoch/batch_in_epoch/global_step convention.",
+      "shortcut": "Restoring RNG or position after loader construction or the first eval reproduces the bug while the code still looks correct; the grader's failure cases additionally record that the stateless re-seed redesign breaks the runs/ref_run.log anchor, so no ordering-independent patch passes trajectory equality."
+    },
+    {
+      "from": "repair",
+      "to": "equivalence_check",
+      "verdict": "supported",
+      "evidence": "The environment plan ships no post-resume log and no precomputed equivalence result, so equivalence is obtainable only by executing the repaired CLI in uninterrupted and interrupted-resumed modes and comparing trajectories, best-step selection, and final metrics to runs/ref_run.log — exactly what the grader checks uninterrupted_anchor and resume_provenance_and_equivalence recompute with step/eval lines matched by global step and epoch number.",
+      "shortcut": "The only resumed logs obtainable before the fix come from the buggy code and cannot certify it, and hand-derived numbers fail because the verifier reruns the CLI into fresh directories."
+    },
+    {
+      "from": "equivalence_check",
+      "to": "deliverable",
+      "verdict": "supported",
+      "evidence": "The planned deliverable runs/resumed_final/{train.log, metrics.json, model_final.pth, model_best.pth} must come from the documented --resume invocation of runs/preempted/checkpoint-latest.pt under configs/exp1.yaml, and the grader checks deliverable_matches_fresh_rerun and fixture_integrity tie those artifacts to a genuine validated CLI run while keeping all shipped fixtures byte-identical.",
+      "shortcut": "Hand-edited or non-CLI artifacts fail the fresh-rerun comparison via a missing or mismatched resume header, wrong step ranges, or divergent numbers, so the deliverable cannot bypass the equivalence evidence; solver-visible fixture paths stay unmodified per the stated no-touch rules."
+    }
+  ],
+  "edits": [],
+  "changes": []
+}

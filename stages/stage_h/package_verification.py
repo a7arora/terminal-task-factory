@@ -1,6 +1,9 @@
 """Build and verify a task package in Docker for Stage H and Stage I."""
 from __future__ import annotations
 
+from infra.backends.sandbox.runtime import runtime_flags
+from infra.setup_diagnostics import (package_setup_diagnostic, raise_for_runtime_error, InfrastructureError)
+
 import hashlib
 import json
 import os
@@ -19,6 +22,9 @@ from typing import Any, Callable
 from .task_package_generation import ROLE_DIRS
 from .package_contract import PackageContractError, validate_package_layout, validate_task_runtime_manifest
 from infra.repository_source import repository_tree_manifest
+from infra.dependency_plan import parse_environment_plan
+from infra.stage_h_environment import task_authoring_profile, prepare_authoring_image, repository_requirements
+from workflows.submission import resolve_finish_files
 
 MAX_LOG_CHARS = 50_000
 DEFAULT_TIMEOUT_SECONDS = 1800
@@ -243,6 +249,7 @@ def _run_process(argv: list[str], timeout: int, *, preserve_full_output: bool = 
             check=False,
             env=child_env,
         )
+        raise_for_runtime_error({"returncode": result.returncode, "stderr": result.stderr})
         result_data = {
             "returncode": result.returncode,
             "stdout": result.stdout[-MAX_LOG_CHARS:],
@@ -291,10 +298,8 @@ def _docker_argv(
     read_only_workspace: bool = False,
 ) -> list[str]:
     argv = [
-        "docker", "run", "--pull=never", "--rm", "--network=none", "--read-only", "--cap-drop=ALL",
-        "--security-opt=no-new-privileges", f"--pids-limit={config['pids_limit']}",
-        f"--memory={config['memory_mb']}m", f"--cpus={config['cpus']}",
-        "--tmpfs", f"/tmp:rw,exec,nosuid,size={config['memory_mb']}m",
+        "docker", "run", "--pull=never", "--rm", *runtime_flags(config), "--read-only", "--cap-drop=ALL",
+        "--security-opt=no-new-privileges",
         "--tmpfs", f"/home:rw,nosuid,size=64m",
         "--mount", f"type=bind,src={work_dir.resolve()},dst=/workspace" + (",readonly" if read_only_workspace else ""),
     ]
@@ -335,6 +340,7 @@ def _run_task_command(
         config["timeout_seconds"],
         preserve_full_output=preserve_full,
     )
+    raise_for_runtime_error(result)
     if preserve_full:
         log_dir = Path(config["reference_log_dir"])
         log_dir.mkdir(parents=True, exist_ok=True)
@@ -430,6 +436,7 @@ def grade_stage_i_submission(
     that workspace read-only and receives the package grader mount, matching
     the Stage H grading sandbox contract.
     """
+    solver_workspace = solver_workspace.resolve()
     package_dir = stage_h_output / "task-package"
     config = _load_manifest(package_dir)
     # Runtime verification builds this image per Stage I run; it is not part of
@@ -443,14 +450,15 @@ def grade_stage_i_submission(
         build_result = _run_task_command(
             package_dir, candidate_workspace, config, config["build_command"], "build:stage-i-submission"
         )
+        raise_for_runtime_error(build_result)
         if build_result["returncode"] != 0:
             result = {
-                "status": "error", "passed": False, "error": "workspace build command failed",
+                "status": "error", "passed": False, "error": package_setup_diagnostic(build_result) or "workspace build command failed",
                 "build": build_result, "submission_mode": "finish", "submitted_files": submitted_files,
             }
             _write_json(output_dir / "result.json", result)
             return result
-    deliverable_root = (solver_workspace / "deliverable").resolve()
+    deliverable_root = solver_workspace / "deliverable"
     copied: list[dict[str, str]] = []
     for raw_path in submitted_files:
         source = Path(raw_path)
@@ -529,9 +537,10 @@ def _grade_stage_i_candidate(
         build_result = _run_task_command(
             package_dir, candidate_workspace, config, config["build_command"], "build:stage-i-submission"
         )
+        raise_for_runtime_error(build_result)
         if build_result["returncode"] != 0:
             result = {
-                "status": "error", "passed": False, "error": "workspace build command failed",
+                "status": "error", "passed": False, "error": package_setup_diagnostic(build_result) or "workspace build command failed",
                 "build": build_result, "submission_mode": submission_mode,
                 "submitted_files": submitted_files,
             }
@@ -543,6 +552,7 @@ def _grade_stage_i_candidate(
         package_dir, candidate_workspace, config, config["grader_command"], "grade:stage-i-submission",
         include_grader=True, read_only_workspace=True,
     )
+    raise_for_runtime_error(grade)
     grader_result = None
     protocol_error = None
     if grade["returncode"] in {0, 1}:
@@ -611,6 +621,7 @@ def _run_case(
         if not evaluator_source.is_file():
             raise FileNotFoundError(f"verification evaluator is missing: {evaluator_source}")
         shutil.copyfile(evaluator_source, workspace / "eval.py")
+    reference_evaluator = bool(case.get("reference") and evaluator_source is not None)
     result: dict[str, Any] = {"name": case["name"], "steps": [], "passed": False}
     if config["build_command"]:
         build = _run_task_command(
@@ -618,7 +629,7 @@ def _run_case(
         )
         result["steps"].append(build)
         if build["returncode"] != 0:
-            result["error"] = "workspace build command failed"
+            result["error"] = package_setup_diagnostic(build) or "workspace build command failed"
             result["solution_ran"] = False if case.get("reference") else None
             return result
     if case.get("setup_command"):
@@ -627,9 +638,10 @@ def _run_case(
         )
         result["steps"].append(setup)
         if setup["returncode"] != 0:
-            result["error"] = "negative-case setup command failed"
+            result["error"] = package_setup_diagnostic(setup) or "negative-case setup command failed"
             return result
     if case.get("command"):
+        before_solution = _file_hashes(workspace)
         solution = _run_task_command(
             package_dir,
             workspace,
@@ -642,7 +654,47 @@ def _run_case(
         result["steps"].append(solution)
         result["solution_ran"] = solution["returncode"] == 0
         if solution["returncode"] != 0:
-            result["error"] = "solution command failed"
+            result["error"] = package_setup_diagnostic(solution) or "solution command failed"
+            return result
+        if case.get("reference"):
+            deliverable = workspace / "deliverable"
+            after_solution = _file_hashes(workspace)
+            deliverable.mkdir(exist_ok=True)
+            submitted_container_paths: list[str] = []
+            for relative, digest in after_solution.items():
+                if before_solution.get(relative) == digest and not (reference_evaluator and relative == "eval.py"):
+                    continue
+                source = workspace / relative
+                if source.is_symlink() or not source.is_file():
+                    raise ValueError(f"reference solution produced an unsupported deliverable: {relative!r}")
+                if relative.startswith("deliverable/"):
+                    submitted_container_paths.append(f"/workspace/{relative}")
+                    continue
+                target = deliverable / relative
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(source, target)
+                submitted_container_paths.append(f"/workspace/deliverable/{relative}")
+            submitted_files = resolve_finish_files(workspace, submitted_container_paths)
+            submission_grade = grade_stage_i_submission(
+                package_dir.parent,
+                workspace,
+                [str(path) for path in submitted_files],
+                temp_root / f"{case['name']}-submission-grade",
+                docker_image=config["docker_image"],
+            )
+            result["steps"].append({
+                "label": "grade:reference-finish-submission",
+                "returncode": 0 if submission_grade.get("passed") else 1,
+                "grader_result": submission_grade.get("grader_result"),
+                "submission_result": str(temp_root / f"{case['name']}-submission-grade" / "result.json"),
+            })
+            result["solution_ran"] = solution["returncode"] == 0
+            result["grader_passed_reference"] = bool(submission_grade.get("passed"))
+            result["grader_mutated_workspace"] = bool(submission_grade.get("grader_mutated_workspace"))
+            result["passed"] = bool(submission_grade.get("passed"))
+            result["workspace_sha256"] = _hash_tree(workspace, exclude_ephemeral=True)
+            if not submission_grade.get("passed"):
+                result["error"] = submission_grade.get("error") or "reference finish submission did not pass"
             return result
     before_grade = _hash_tree(workspace)
     grade = _grade_case(
@@ -677,13 +729,32 @@ def _full_step_output(step: dict[str, Any]) -> dict[str, str]:
     return outputs
 
 
-def _hash_tree(directory: Path) -> str:
+def _is_ephemeral_path(relative_parts: tuple[str, ...]) -> bool:
+    return bool(relative_parts) and (
+        ".git" in relative_parts
+        or "__pycache__" in relative_parts
+        or relative_parts[-1].endswith(".pyc")
+    )
+
+
+def _hash_tree(directory: Path, *, exclude_ephemeral: bool = False) -> str:
     digest = hashlib.sha256()
     for path in sorted(item for item in directory.rglob("*") if item.is_file()):
-        relative = path.relative_to(directory).as_posix().encode("utf-8")
+        relative_path = path.relative_to(directory)
+        if exclude_ephemeral and _is_ephemeral_path(relative_path.parts):
+            continue
+        relative = relative_path.as_posix().encode("utf-8")
         digest.update(relative + b"\0")
         digest.update(path.read_bytes())
     return digest.hexdigest()
+
+
+def _file_hashes(directory: Path) -> dict[str, str]:
+    return {
+        path.relative_to(directory).as_posix(): _sha256_file(path)
+        for path in directory.rglob("*")
+        if path.is_file() and not path.is_symlink()
+    }
 
 
 def _private_file_overlap(package_dir: Path) -> list[dict[str, str]]:
@@ -797,7 +868,7 @@ def _acquire_wheels(
         if download["returncode"] != 0:
             _write_json(output_dir / "dependencies" / "acquisition.json", acquisition)
             raise PackageVerificationError(
-                "dependency download failed; check exact version pins, Python/platform compatibility, and available wheels",
+                "Setup/environment error: dependency download failed; check exact version pins, Python/platform compatibility, and available wheels",
                 {"dependency_acquisition": acquisition},
             )
     wheels = sorted(wheelhouse.glob("*.whl"))
@@ -815,7 +886,7 @@ def _acquire_wheels(
             "sha256": _sha256_file(wheel),
             "size_bytes": wheel.stat().st_size,
         })
-    if requirements and not wheels:
+    if (requirements or inferred_requirements) and not wheels:
         raise PackageVerificationError("dependency download reported success but produced no wheels")
     lock_lines = [
         f"{name}=={version} --hash=sha256:{digest}"
@@ -870,6 +941,33 @@ def _build_runtime_image(
     if tag_result["returncode"] != 0:
         raise PackageVerificationError("could not pin the local base image by immutable image ID")
 
+    planned = config.get("planned_solver_dependencies")
+    runtime_base = base_alias
+    system_build = None
+    if planned and planned["apt"]:
+        # Acquire system packages while building a base layer. The subsequent
+        # wheel installation and all task executions remain offline.
+        system_context = output_dir / "system-base"
+        system_context.mkdir(parents=True, exist_ok=True)
+        system_dockerfile = (
+            f"FROM {base_alias}\n"
+            "RUN apt-get update && apt-get install -y --no-install-recommends "
+            + " ".join(planned["apt"])
+            + " && rm -rf /var/lib/apt/lists/*\n"
+        )
+        (system_context / "Dockerfile").write_text(system_dockerfile, encoding="utf-8")
+        digest = hashlib.sha256(system_dockerfile.encode()).hexdigest()[:24]
+        runtime_base = f"taskforge/solver-system:{digest}"
+        system_build = _run_process(
+            ["docker", "build", "--tag", runtime_base, str(system_context.resolve())],
+            config["build_timeout_seconds"],
+        )
+        if system_build["returncode"] != 0:
+            raise PackageVerificationError(
+                "Setup/environment error: solver OS package installation failed",
+                {"system_base_build": system_build, "system_packages": planned["apt"]},
+            )
+
     try:
         acquisition = _acquire_wheels(
             package_dir,
@@ -891,7 +989,7 @@ def _build_runtime_image(
         (wheelhouse / ".keep").write_text("", encoding="utf-8")
     lock_path = context / "requirements.lock"
     dockerfile = (
-        f"FROM {base_alias}\n"
+        f"FROM {runtime_base}\n"
         "ENTRYPOINT []\n"
         "COPY wheelhouse/ /opt/taskforge-wheelhouse/\n"
         "COPY requirements.lock /opt/taskforge-requirements.lock\n"
@@ -913,6 +1011,9 @@ def _build_runtime_image(
         "base_image_pull": base_pull,
         "base_image_id": base_image_id,
         "base_image_alias": base_alias,
+        "system_base_image": runtime_base,
+        "system_base_build": system_build,
+        "planned_solver_dependencies": planned,
         "dependency_acquisition": acquisition,
         "dockerfile_path": str((context / "Dockerfile").resolve()),
         "dockerfile": dockerfile,
@@ -930,6 +1031,27 @@ def _build_runtime_image(
         raise PackageVerificationError("built task runtime image could not be inspected", {**result, "runtime_inspect": inspect})
     image_data = json.loads(inspect["stdout"])
     image_id = image_data[0]["Id"]
+    if planned:
+        packages = [p.split("=", 1)[0] for p in planned["apt"]]
+        check = (
+            "import importlib, importlib.metadata, json, shutil, subprocess; "
+            f"modules={planned['imports']!r}; commands={planned['executables']!r}; "
+            f"distributions={planned['distributions']!r}; packages={packages!r}; "
+            "[importlib.import_module(m) for m in modules]; "
+            "assert all(shutil.which(c) for c in commands), 'missing executable'; "
+            "assert all(importlib.metadata.version(d.split('==')[0]) == d.split('==')[1] "
+            "for d in distributions), 'Python distribution version mismatch'; "
+            "print(json.dumps({'installed_os_packages': subprocess.check_output("
+            "['dpkg-query', '-W', '-f=${Package}=${Version}\\n', *packages], text=True).splitlines() "
+            "if packages else []}))"
+        )
+        capability_check = _run_process(
+            ["docker", "run", "--rm", "--network=none", "--entrypoint=python", image_id, "-c", check],
+            config["timeout_seconds"],
+        )
+        result["solver_capability_check"] = capability_check
+        if capability_check["returncode"] != 0:
+            raise PackageVerificationError("solver dependency capability check failed", result)
     result["runtime_image"] = {
         "tag": runtime_tag,
         "image_id": image_id,
@@ -994,6 +1116,7 @@ def run_package_verification(stage_h_output: Path, output_dir: Path | None = Non
         "stage_h_output": str(stage_h_output.resolve()),
         "package": str(package_dir.resolve()),
         "status": "failed",
+        "useable": False,
         "checks": [],
         "wheelhouse_creation_wait_seconds": wheelhouse_wait_seconds,
     }
@@ -1003,9 +1126,9 @@ def run_package_verification(stage_h_output: Path, output_dir: Path | None = Non
             progress({"stage": stage_label, "state": "working", "message": f"validating task package and Stage {stage_label} manifest"})
         status_path = stage_h_output / "status.json"
         status = json.loads(status_path.read_text(encoding="utf-8"))
-        allowed_statuses = {"implementation_verified"} if require_verified_status else {
+        allowed_statuses = {"implementation_useable", "implementation_verified"} if require_verified_status else {
             "implementation_generated_unverified", "implementation_verifying", "implementation_repairing",
-            "implementation_verified",
+            "implementation_useable", "implementation_verified",
         }
         if status.get("status") not in allowed_statuses:
             raise ValueError(f"package verification requires status in {sorted(allowed_statuses)}")
@@ -1038,6 +1161,7 @@ def run_package_verification(stage_h_output: Path, output_dir: Path | None = Non
             "base_image": config["base_image"],
             "base_image_network": "Docker registry only if the base image is missing locally",
             "dependency_download_network": "PyPI from a separate binary-wheel acquisition container",
+            "system_package_network": "Debian package repositories during the system-base image build when OS packages are declared",
             "task_execution_network": "disabled",
             "memory_mb": config["memory_mb"],
             "cpus": config["cpus"],
@@ -1065,7 +1189,25 @@ def run_package_verification(stage_h_output: Path, output_dir: Path | None = Non
         }
         reference_attempts: list[dict[str, Any]] = []
         image_build_attempts: list[dict[str, Any]] = []
-        inferred_requirements: list[str] = []
+        repository = original_workspace / "repository"
+        inferred_requirements = []
+        manifest_path = package_dir / "manifest.json"
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8")) if manifest_path.exists() else {}
+        if "environment_plan" in manifest:
+            plans = parse_environment_plan(manifest["environment_plan"])
+            config["planned_solver_dependencies"] = plans["solver"]
+            inferred_requirements = plans["solver"]["pip"]
+            if manifest.get("legacy_dependency_inference"):
+                inferred_requirements = [*repository_requirements(repository), *inferred_requirements]
+                profile = task_authoring_profile(manifest.get("source_repository"), manifest.get("history_plan"))
+                if profile.get("include_git_history") or profile.get("system_packages"):
+                    config["base_image"] = prepare_authoring_image(profile, repository)
+        else:
+            # Older packages predate scoped dependency declarations.
+            inferred_requirements = repository_requirements(repository)
+            profile = task_authoring_profile(manifest.get("source_repository"), manifest.get("history_plan"))
+            if profile.get("include_git_history") or profile.get("system_packages"):
+                config["base_image"] = prepare_authoring_image(profile, repository)
         reference_ran = False
         with tempfile.TemporaryDirectory(prefix="taskforge-stage-i-") as temp:
             temp_root = Path(temp)
@@ -1087,6 +1229,8 @@ def run_package_verification(stage_h_output: Path, output_dir: Path | None = Non
                         progress=progress,
                         stage_label=stage_label,
                     )
+                except InfrastructureError:
+                    raise
                 except PackageVerificationError as exc:
                     image_build_attempts.append({
                         "repair_attempt": repair_attempt,
@@ -1225,6 +1369,7 @@ def run_package_verification(stage_h_output: Path, output_dir: Path | None = Non
                 }
         all_cases_pass = reference_ran and all(item["passed"] for item in report["checks"])
         report["automated_status"] = "passed" if all_cases_pass and report["replay"]["passed"] else "failed"
+        report["useable"] = report["automated_status"] == "passed"
         report["status"] = "needs_human_review" if report["automated_status"] == "passed" else "failed"
         report["candidate_disposition"] = "eligible_for_human_review" if report["automated_status"] == "passed" else "repair_required"
         report["domain_review"] = {
@@ -1232,12 +1377,16 @@ def run_package_verification(stage_h_output: Path, output_dir: Path | None = Non
             "note": "Automated Stage I checks cannot establish domain correctness or identifiability where expert judgment is required.",
         }
         report["summary"] = (
-            "Automated verification passed; domain and identifiability review remains pending."
+            "Package is useable after automated checks; benchmark validity and difficulty remain unassessed."
             if report["automated_status"] == "passed"
             else "One or more automated verification checks failed; triage should review the recorded artifacts."
         )
     except Exception as exc:
         report["error"] = f"{type(exc).__name__}: {exc}"
+        if isinstance(exc, InfrastructureError):
+            report["status"] = "infrastructure_error"
+            report["automated_status"] = "infrastructure_error"
+            report["infrastructure_error"] = exc.diagnostic
         if isinstance(exc, PackageContractError):
             report["preflight_errors"] = exc.errors
         report["summary"] = "Stage I could not complete verification; triage should review the recorded artifacts."
@@ -1246,6 +1395,7 @@ def run_package_verification(stage_h_output: Path, output_dir: Path | None = Non
     _write_json(output_dir / "status.json", {
         "status": report["status"],
         "automated_status": report.get("automated_status", "not_completed"),
+        "useable": report["useable"],
         "report": str((output_dir / "report.json").resolve()),
         "next_step": "triage",
         "completed_at_utc": report["completed_at_utc"],
@@ -1263,6 +1413,7 @@ def _render_report(report: dict[str, Any]) -> str:
         "",
         f"- Status: `{report.get('status')}`",
         f"- Automated status: `{report.get('automated_status', 'not completed')}`",
+        f"- Useable: `{report.get('useable', False)}`",
         f"- Package: `{report.get('package')}`",
         f"- Summary: {report.get('summary', report.get('error', 'No summary'))}",
         "",

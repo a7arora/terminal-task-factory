@@ -1,6 +1,8 @@
 """Stage I: solve, score, reflect, attribute, and repair a verified task package."""
 from __future__ import annotations
 
+from stages.stage_i.objective_assessment import substantive_solve_count, validate_objective_assessments
+
 import hashlib
 import json
 import os
@@ -9,11 +11,12 @@ import shutil
 import time
 import difflib
 import threading
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
+from infra.setup_diagnostics import InfrastructureError, raise_for_runtime_error
 from infra.backends.sandbox import DockerSandbox
 from .claude_code_solver import ClaudeCodeSolverAgent
 from ..stage_h.package_verification import (
@@ -27,6 +30,10 @@ from ._timeline import build_trial_timeline
 from infra.pipeline_limits import agent_limits
 from infra.repository_source import repository_tree_manifest
 from infra.json_response import parse_json_object_response
+from infra.calibration import (
+    CALIBRATION_CHECKS, JudgeReport, calibration_metadata,
+    load_domain_verifier_slice, load_generator_playbook, load_judge_rubric,
+)
 from ..stage_h._generation_common import ROLE_DIRS
 
 MAX_VERIFICATION_ROUNDS = 4
@@ -34,7 +41,7 @@ ROUND_TRANSITION_WAIT_SECONDS = 120
 STAGE_I_ENTRY_WAIT_SECONDS = ROUND_TRANSITION_WAIT_SECONDS
 WHEELHOUSE_CREATION_WAIT_SECONDS = 120
 SOLVER_TRIALS_PER_ROUND = 3
-MIN_SOLVED_TRIALS_FOR_HARDENING = SOLVER_TRIALS_PER_ROUND
+MIN_SOLVED_TRIALS_FOR_HARDENING = 1
 _SOLVER_LIMITS = agent_limits("I", "solver")
 _JUDGE_LIMITS = agent_limits("I", "judge")
 _REPAIR_LIMITS = agent_limits("I", "reviser")
@@ -77,6 +84,15 @@ def _read_json(path: Path) -> Any:
 
 def _sha(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _package_tree_sha256(directory: Path) -> str:
+    digest = hashlib.sha256()
+    for path in sorted(item for item in directory.rglob("*") if item.is_file()):
+        relative = path.relative_to(directory).as_posix().encode("utf-8")
+        digest.update(relative + b"\0")
+        digest.update(path.read_bytes())
+    return digest.hexdigest()
 
 
 def _json_from_text(text: str) -> Any:
@@ -137,16 +153,37 @@ def _copy_verification_evidence_for_judge(
 def _accept_verifiable_round_without_revision(
     *, verifiable: bool, solved_count: int, judge_response_warnings: list[str],
 ) -> bool:
-    """Accept a verifiable task after any outcome below a clean 3/3 solver pass.
+    """Accept verifiable moderate or hard packages when the judge response is complete."""
+    return verifiable and 0 <= solved_count < SOLVER_TRIALS_PER_ROUND and not judge_response_warnings
 
-    Zero passes can still be a valid benchmark: the judge may conclude that the
-    agents failed on a sound task rather than that the task or grading is broken.
-    """
-    return (
-        verifiable
-        and 0 <= solved_count < MIN_SOLVED_TRIALS_FOR_HARDENING
-        and not judge_response_warnings
-    )
+
+def _should_start_new_idea(
+    *, round_index: int, next_action: str | None,
+) -> bool:
+    """Honor the judge's choice while another round remains."""
+    return round_index in (1, 2, 3) and next_action == "new_idea"
+
+
+
+def _run_round_trials(run_trial: Callable[[int], dict[str, Any]], count: int) -> dict[int, dict[str, Any]]:
+    """Run isolated trials concurrently and return results in trial-index order."""
+    if count <= 0:
+        return {}
+    with ThreadPoolExecutor(max_workers=count) as executor:
+        results = executor.map(run_trial, range(1, count + 1))
+        return dict(enumerate(results, start=1))
+
+
+def _trial_outcome_class(trial: dict[str, Any]) -> str:
+    if trial.get("infrastructure_error") or trial.get("infra_error"):
+        return "infra_error"
+    return "solved" if trial.get("rubric_pass") is True else "policy_fail"
+
+
+def _judge_calibration_context(version: str | None, domain: str) -> str:
+    if version is None:
+        return ""
+    return load_judge_rubric() + "\n\n" + load_domain_verifier_slice(domain)
 
 
 def _judge_response_warnings(result: dict[str, Any]) -> list[str]:
@@ -154,12 +191,18 @@ def _judge_response_warnings(result: dict[str, Any]) -> list[str]:
     warnings: list[str] = []
     allowed_fields = {
         "verifiable", "grading_issues", "task_issues", "summary", "verifiability_findings",
-        "difficulty_findings", "revision_brief",
+        "difficulty_findings", "revision_brief", "calibration_report",
+        "next_action", "new_idea_brief", "objective_assessments", "difficulty_findings_summary",
         "agent_status", "error", "model", "harness",
         "elapsed_seconds", "time_limit_seconds", "max_cost_usd", "estimated_glm_cost_usd",
         "glm_accounting", "glm_rate_limit_events", "glm_rate_limit_failure", "tool_calls",
         "assistant_turn_usage_count", "agent_result", "sandbox", "sandbox_stop", "transcript",
+        "json_repair_agent",
     }
+    try:
+        validate_objective_assessments(result.get("objective_assessments"), SOLVER_TRIALS_PER_ROUND)
+    except ValueError as exc:
+        warnings.append(str(exc))
     unexpected = sorted(set(result) - allowed_fields)
     if unexpected:
         warnings.append("Judge returned unexpected fields: " + ", ".join(unexpected))
@@ -171,6 +214,17 @@ def _judge_response_warnings(result: dict[str, Any]) -> list[str]:
         warnings.append("Judge summary is missing or not a non-empty string.")
     if not isinstance(result.get("revision_brief"), str):
         warnings.append("Judge revision_brief is missing or not a string.")
+    if result.get("next_action") not in {"revise_current", "new_idea"}:
+        warnings.append("Judge next_action must be 'revise_current' or 'new_idea'.")
+    new_idea_brief = result.get("new_idea_brief")
+    if not isinstance(new_idea_brief, str):
+        warnings.append("Judge new_idea_brief is missing or not a string.")
+    elif result.get("next_action") == "new_idea" and not new_idea_brief.strip():
+        warnings.append("Judge new_idea_brief is empty despite recommending a new idea.")
+    try:
+        JudgeReport.from_dict(result.get("calibration_report"))
+    except (TypeError, ValueError) as exc:
+        warnings.append(f"Judge calibration_report is invalid: {exc}")
     verifiable = result.get("verifiable")
     grading_issues = result.get("grading_issues")
     task_issues = result.get("task_issues")
@@ -187,6 +241,8 @@ def _judge_response_warnings(result: dict[str, Any]) -> list[str]:
         if verifiable is not True:
             warnings.append("Judge revision_brief is empty although the package has verifiability issues.")
     findings = result.get("verifiability_findings")
+    if not isinstance(result.get("difficulty_findings_summary"), str) or not result["difficulty_findings_summary"].strip():
+        warnings.append("Judge difficulty_findings_summary must be a non-empty string.")
     difficulty_findings = result.get("difficulty_findings")
     if not isinstance(findings, list):
         warnings.append("Judge verifiability_findings is missing or not an array.")
@@ -501,7 +557,11 @@ def run_refinement_loop(stage_h_output: Path, output_dir: Path | None = None, li
                 progress: Callable[[dict[str, Any]], None] | None = None,
                 max_rounds: int = MAX_VERIFICATION_ROUNDS, round_offset: int = 0,
                 experience_memory_path: Path | None = None,
-                initial_wait_seconds: int = 0) -> Path:
+                initial_wait_seconds: int = 0,
+                preverified_report_path: Path | None = None,
+                calibration_version: str | None = "v1",
+                new_idea_callback: Callable[[int, str, Path], Path] | None = None,
+                idea_id_getter: Callable[[], str] | None = None) -> Path:
     """Run three solver trials, judge the package, and revise it for validity or difficulty."""
     stage_h_output = stage_h_output.resolve()
     output_dir = (output_dir or stage_h_output / "stage-i").resolve()
@@ -512,13 +572,36 @@ def run_refinement_loop(stage_h_output: Path, output_dir: Path | None = None, li
     if output_dir.exists():
         raise FileExistsError(f"Stage I output already exists: {output_dir}")
     status = _read_json(stage_h_output / "status.json")
-    if status.get("status") != "implementation_verified":
+    if status.get("status") not in {"implementation_useable", "implementation_verified"}:
         raise ValueError("Stage I requires a Stage H package that passed final verification")
+
+    preverified_report: dict[str, Any] | None = None
+    if preverified_report_path is not None:
+        preverified_report_path = preverified_report_path.resolve()
+        preverified_report = _read_json(preverified_report_path)
+        if preverified_report.get("automated_status") != "passed" or preverified_report.get("useable", True) is not True:
+            raise ValueError("Cannot reuse Stage I verification without an automated pass")
+        recorded_source = preverified_report.get("stage_h_output")
+        if not isinstance(recorded_source, str) or Path(recorded_source).resolve() != stage_h_output:
+            raise ValueError("Preverified report belongs to a different Stage H snapshot")
+        package_path = stage_h_output / "task-package"
+        if _package_tree_sha256(package_path) != preverified_report.get("package_tree_sha256"):
+            raise ValueError("Stage H package changed since the preverified report was produced")
+        exported = preverified_report.get("image_export", {}).get("archive")
+        runtime_image = preverified_report.get("image_build", {}).get("runtime_image", {})
+        if not isinstance(exported, str) or not Path(exported).is_file():
+            raise ValueError("Preverified runtime image archive is missing")
+        expected_archive_sha256 = runtime_image.get("archive_sha256")
+        if not isinstance(expected_archive_sha256, str) or _sha(Path(exported)) != expected_archive_sha256:
+            raise ValueError("Preverified runtime image archive failed its recorded SHA-256 check")
+        if not isinstance(runtime_image.get("tag"), str) or not runtime_image["tag"]:
+            raise ValueError("Preverified report is missing its runtime image tag")
 
     output_dir.mkdir(parents=True, exist_ok=True)
     report: dict[str, Any] = {
         "stage": "I", "started_at_utc": datetime.now(timezone.utc).isoformat(),
         "stage_h_output": str(stage_h_output), "status": "failed", "rounds": [],
+        "concept_pivots": [],
         "solver_trials_per_round": SOLVER_TRIALS_PER_ROUND,
         "difficulty_thresholds": {"hard": "0/3 valid trials solved", "moderate": "1/3 or 2/3 valid trials solved", "easy": "3/3 valid trials solved"},
         "stage_h_validation_passed": status.get("stage_h_validation_passed", True),
@@ -533,7 +616,13 @@ def run_refinement_loop(stage_h_output: Path, output_dir: Path | None = None, li
     lineage_entries = list(existing_lineage.get("lineage_entries", []))
     anchor_metadata_path = working_package / "workspace" / "anchors" / "metadata.json"
     anchor_metadata = _read_json(anchor_metadata_path) if anchor_metadata_path.exists() else {"anchors": []}
-    task_id = _read_json(working_package / "manifest.json").get("task_id", "task")
+    package_manifest = _read_json(working_package / "manifest.json")
+    task_id = package_manifest.get("task_id", "task")
+    calibration_version = package_manifest.get("calibration_version", calibration_version)
+    domain = f"{package_manifest.get('category', '')}/{package_manifest.get('subcategory', '')}"
+    report.update({
+        **calibration_metadata(calibration_version),
+    })
     trial_cost_limit = float(_SOLVER_LIMITS["cost_limit_usd"])
     judge_cost_limit = float(_JUDGE_LIMITS["cost_limit_usd"])
     repair_cost_limit = float(_REPAIR_LIMITS["cost_limit_usd"])
@@ -570,13 +659,29 @@ def run_refinement_loop(stage_h_output: Path, output_dir: Path | None = None, li
             round_stage_h = round_dir / "working-stage-h"
             shutil.copytree(working_i, round_stage_h, symlinks=True)
             round_working_package = round_stage_h / "task-package"
-            safe_progress({"stage": f"I/round-{round_index}", "state": "started",
-                           "message": f"Stage I refinement round {round_index}/{MAX_VERIFICATION_ROUNDS}: verifying package"})
-            verification_path = run_package_verification(
-                round_stage_h, round_dir / "verification", progress=safe_progress, require_verified_status=True,
-                stage_label="I", wheelhouse_wait_seconds=WHEELHOUSE_CREATION_WAIT_SECONDS,
-            )
-            verification_report = _read_json(verification_path)
+            if preverified_report is None:
+                safe_progress({"stage": f"I/round-{round_index}", "state": "started",
+                               "message": f"Stage I refinement round {round_index}/{MAX_VERIFICATION_ROUNDS}: verifying package"})
+                verification_path = run_package_verification(
+                    round_stage_h, round_dir / "verification", progress=safe_progress, require_verified_status=True,
+                    stage_label="I", wheelhouse_wait_seconds=WHEELHOUSE_CREATION_WAIT_SECONDS,
+                )
+                verification_report = _read_json(verification_path)
+            else:
+                verification_path = preverified_report_path
+                verification_report = preverified_report
+                safe_progress({"stage": f"I/round-{round_index}", "state": "started",
+                               "message": "Reusing the hash-matched verified package and runtime image; starting solver trials"})
+            if verification_report.get("infrastructure_error"):
+                raise InfrastructureError(verification_report["infrastructure_error"])
+            if verification_report.get("automated_status") != "passed" or verification_report.get("useable", True) is not True:
+                details = [
+                    str(attempt["error"])
+                    for attempt in verification_report.get("image_build_attempts", [])
+                    if isinstance(attempt, dict) and attempt.get("error")
+                ]
+                detail = "; ".join(details) or str(verification_report.get("error") or verification_report.get("summary") or "")
+                raise RuntimeError(f"Stage I requires a useable package before solver trials: {detail}")
             exported = verification_report.get("image_export", {}).get("archive")
             if not exported:
                 docker_details: list[str] = []
@@ -605,9 +710,10 @@ def run_refinement_loop(stage_h_output: Path, output_dir: Path | None = None, li
             ) or "- No additional solver-visible reference files."
             solver_prompt = _replace(_prompt("stage_i_solver.md"), {
                 "REFERENCE_FILES": refs,
+                "SOLVER_TIME_LIMIT": f"{SOLVER_TIMEOUT_SECONDS // 3600} hours" if SOLVER_TIMEOUT_SECONDS % 3600 == 0 else f"{SOLVER_TIMEOUT_SECONDS // 60} minutes",
                 "SOLVER_TOOLS": (
                     "- code_exec(cmd): run a shell command in /workspace (10-minute command limit).\n"
-                    "- time_remaining(): report elapsed and remaining time against the one-hour attempt deadline.\n"
+                    f"- time_remaining(): report elapsed and remaining time against the {SOLVER_TIMEOUT_SECONDS // 3600}-hour attempt deadline.\n"
                     "- finish(summary, files): submit existing absolute paths under /workspace/deliverable/.\n"
                     "- abandon(reason): report a truly blocking missing input or incoherent task.\n"
                     "If no finish is accepted before the attempt ends, Stage I grades the entire final workspace snapshot; a passing snapshot counts as a solved trial."
@@ -618,11 +724,13 @@ def run_refinement_loop(stage_h_output: Path, output_dir: Path | None = None, li
             image_archive = Path(exported)
             sandbox_policy = verification_report.get("sandbox_policy", {})
 
-            def run_trial(trial_index: int) -> dict[str, Any]:
+            def run_trial(trial_index: int, *, max_turns: int | None = None,
+                          trial_label: str | None = None) -> dict[str, Any]:
                 trial_dir = round_dir / f"trial-{trial_index}"
                 trial_dir.mkdir()
                 trial_workspace = trial_dir / "workspace"
                 shutil.copytree(package_workspace, trial_workspace, symlinks=True)
+                trial_workspace = trial_workspace.resolve()
                 deliverable = trial_workspace / "deliverable"
                 if deliverable.exists():
                     shutil.rmtree(deliverable)
@@ -633,15 +741,16 @@ def run_refinement_loop(stage_h_output: Path, output_dir: Path | None = None, li
                 trial = {"trial_index": trial_index, "workspace": str(trial_workspace), "status": "failed"}
                 trial_progress = scoped_progress(round_index, f"solver-{trial_index}")
                 trial_progress({"stage": "", "state": "started",
-                                "message": f"Solver attempt {trial_index}/{SOLVER_TRIALS_PER_ROUND} started concurrently; up to $1.00 and one hour"})
+                                "message": trial_label or f"Solver attempt {trial_index}/{SOLVER_TRIALS_PER_ROUND} started concurrently; up to ${trial_cost_limit:.2f} and {SOLVER_TIMEOUT_SECONDS // 3600} hours"})
                 solver_output = trial_dir / "solver_trajectories"
                 glm = ClaudeCodeSolverAgent(
                     solver_output, sandbox, timeout_seconds=SOLVER_TIMEOUT_SECONDS,
-                    max_budget_usd=trial_cost_limit, max_turns=None, progress=trial_progress,
+                    max_budget_usd=trial_cost_limit, max_turns=max_turns, progress=trial_progress,
                 ).run("You are an independent coding task solver. Follow the task and use only solver-visible files/tools.", solver_prompt)
                 glm["trial_index"] = trial_index
                 trial_status = "timed_out" if glm.get("timed_out") and not glm.get("finish") else glm.get("status", "failed")
                 trial.update({"solver": glm, "status": trial_status,
+                              "max_turns": max_turns,
                               "solver_result": str(solver_output / "result.json"),
                               "transcript": glm.get("transcript"),
                               "estimated_glm_cost_usd": glm.get("estimated_glm_cost_usd")})
@@ -654,36 +763,47 @@ def run_refinement_loop(stage_h_output: Path, output_dir: Path | None = None, li
                         and f"exceeded {SOLVER_TIMEOUT_SECONDS}s" not in error_text
                         and f"exceeded {SOLVER_TIMEOUT_SECONDS} seconds" not in error_text):
                     no_finish_infrastructure_error = f"agent/runtime error: {error_text}"
-                if glm.get("finish"):
-                    deliverable_files = []
-                    for raw_path in glm["finish"]["files"]:
-                        path = Path(raw_path).resolve()
-                        raw = path.read_bytes()
-                        relative = path.relative_to(trial_workspace).as_posix()
-                        try:
-                            content = raw.decode("utf-8")
-                        except UnicodeDecodeError:
-                            content = f"[binary deliverable; {len(raw)} bytes; sha256={hashlib.sha256(raw).hexdigest()}]"
-                        deliverable_files.append({"path": relative, "content": content[:60_000]})
-                    _write_json(trial_dir / "deliverable.json", deliverable_files)
-                    grader_run = grade_stage_i_submission(
-                        round_stage_h, trial_workspace, glm["finish"]["files"], trial_dir / "grader",
-                        docker_image=image_tag,
-                    )
-                    submission_mode = "finish"
-                else:
-                    grader_run = grade_stage_i_workspace_snapshot(
-                        round_stage_h, trial_workspace, trial_dir / "workspace-snapshot-grader",
-                        docker_image=image_tag,
-                    )
-                    submission_mode = "workspace_snapshot"
-                    deliverable_files = []
-                    _write_json(trial_dir / "workspace-snapshot.json", {
-                        "file_count": len(grader_run.get("submitted_files", [])),
-                        "files": grader_run.get("submitted_files", []),
-                        "workspace_sha256_before_grading": grader_run.get("workspace_sha256_before_grading"),
-                        "grader": str(trial_dir / "workspace-snapshot-grader" / "result.json"),
-                    })
+                try:
+                    if glm.get("finish"):
+                        deliverable_files = []
+                        for raw_path in glm["finish"]["files"]:
+                            path = Path(raw_path).resolve()
+                            raw = path.read_bytes()
+                            relative = path.relative_to(trial_workspace).as_posix()
+                            try:
+                                content = raw.decode("utf-8")
+                            except UnicodeDecodeError:
+                                content = f"[binary deliverable; {len(raw)} bytes; sha256={hashlib.sha256(raw).hexdigest()}]"
+                            deliverable_files.append({"path": relative, "content": content[:60_000]})
+                        _write_json(trial_dir / "deliverable.json", deliverable_files)
+                        grader_run = grade_stage_i_submission(
+                            round_stage_h, trial_workspace, glm["finish"]["files"], trial_dir / "grader",
+                            docker_image=image_tag,
+                        )
+                        submission_mode = "finish"
+                    else:
+                        grader_run = grade_stage_i_workspace_snapshot(
+                            round_stage_h, trial_workspace, trial_dir / "workspace-snapshot-grader",
+                            docker_image=image_tag,
+                        )
+                        submission_mode = "workspace_snapshot"
+                        deliverable_files = []
+                        _write_json(trial_dir / "workspace-snapshot.json", {
+                            "file_count": len(grader_run.get("submitted_files", [])),
+                            "files": grader_run.get("submitted_files", []),
+                            "workspace_sha256_before_grading": grader_run.get("workspace_sha256_before_grading"),
+                            "grader": str(trial_dir / "workspace-snapshot-grader" / "result.json"),
+                        })
+                    raise_for_runtime_error(grader_run)
+                    for step in (grader_run.get("build"), grader_run.get("grader_execution")):
+                        if isinstance(step, dict):
+                            raise_for_runtime_error(step)
+                except InfrastructureError as exc:
+                    trial.update({"status": "grader_infra_error", "outcome_class": "grader_infra_error",
+                                  "grader_infra_error": exc.diagnostic, "infrastructure_error": str(exc),
+                                  "rubric_pass": None})
+                    _write_json(trial_dir / "trial-result.json", trial)
+                    return trial
                 scoring = _score_with_package_grader(grader_run, evidence["rubric"])
                 rubric_scores = _validate_score(scoring, evidence["rubric"])
                 rubric_pass = bool(scoring["grader_passed"] and all(item["satisfied"] for item in rubric_scores))
@@ -702,24 +822,15 @@ def run_refinement_loop(stage_h_output: Path, output_dir: Path | None = None, li
                         trial["post_workspace_infrastructure_error"] = no_finish_infrastructure_error
                     else:
                         trial["infrastructure_error"] = no_finish_infrastructure_error
+                        trial["infra_error"] = no_finish_infrastructure_error
+                trial["outcome_class"] = _trial_outcome_class(trial)
                 _write_json(trial_dir / "trial-result.json", trial)
                 trial_progress({"stage": "", "state": "completed" if trial.get("rubric_pass") else "failed",
                                 "message": f"Solver attempt ended status={trial['status']}; submission_mode={trial.get('submission_mode')}; graded_after_timeout={trial.get('graded_after_timeout')}; rubric_pass={trial['rubric_pass']}",
                                 "artifact": str(trial_dir / "trial-result.json")})
                 return trial
 
-            trial_records: dict[int, dict[str, Any]] = {}
-            worker_errors: list[BaseException] = []
-            with ThreadPoolExecutor(max_workers=SOLVER_TRIALS_PER_ROUND, thread_name_prefix="stage-i-trial") as pool:
-                futures = {pool.submit(run_trial, idx): idx for idx in range(1, SOLVER_TRIALS_PER_ROUND + 1)}
-                for future in as_completed(futures):
-                    trial_index = futures[future]
-                    try:
-                        trial_records[trial_index] = future.result()
-                    except Exception as exc:
-                        worker_errors.append(exc)
-                        safe_progress({"stage": f"I/round-{round_index}/solver-{trial_index}", "state": "failed",
-                                       "message": f"round {round_index}/{MAX_VERIFICATION_ROUNDS}: {exc}"})
+            trial_records = _run_round_trials(run_trial, SOLVER_TRIALS_PER_ROUND)
             for trial in trial_records.values():
                 trial_dir = round_dir / f"trial-{trial['trial_index']}"
                 transcript_path = trial.get("transcript")
@@ -734,23 +845,26 @@ def run_refinement_loop(stage_h_output: Path, output_dir: Path | None = None, li
                     glm_solver_spend_usd += float(cost)
                 trial["estimated_cumulative_solver_cost_usd"] = glm_solver_spend_usd
                 _write_json(trial_dir / "trial-result.json", trial)
-            if worker_errors:
-                raise RuntimeError("; ".join(str(error) for error in worker_errors))
-            trials = [trial_records[idx] for idx in range(1, SOLVER_TRIALS_PER_ROUND + 1)]
+            trials = list(trial_records.values())
+            grader_errors = [trial["grader_infra_error"] for trial in trials if trial.get("grader_infra_error")]
+            if grader_errors:
+                report["rounds"].append({"round": round_index, "status": "grader_infra_error",
+                                         "trials": trials, "grader_infra_error": grader_errors[0]})
+                raise InfrastructureError(grader_errors[0])
             infrastructure_errors = [
                 f"solver trial {trial['trial_index']}: {trial['infrastructure_error']}"
                 for trial in trials if trial.get("infrastructure_error")
             ]
             if infrastructure_errors:
                 raise RuntimeError("; ".join(infrastructure_errors) + "; the round is infrastructure-incomplete")
-            solved_count = sum(bool(trial.get("rubric_pass")) for trial in trials)
-            observed_difficulty = "hard" if solved_count == 0 else "easy" if solved_count == 3 else "moderate"
+            rubric_pass_count = sum(bool(trial.get("rubric_pass")) for trial in trials)
             trials_summary = []
             for trial in trials:
                 summary = {
                     key: trial.get(key) for key in (
                         "trial_index", "status", "grader_passed", "rubric_pass",
                         "submission_mode", "graded_after_timeout", "estimated_glm_cost_usd", "estimated_cumulative_solver_cost_usd",
+                        "outcome_class", "infrastructure_error",
                     )
                 }
                 trial_root = f"/workspace/trials/trial-{trial['trial_index']}"
@@ -777,10 +891,11 @@ def run_refinement_loop(stage_h_output: Path, output_dir: Path | None = None, li
                 "TASK_PROMPT": evidence["task_prompt"],
                 "RUBRIC": json.dumps(evidence["rubric"], ensure_ascii=False),
                 "TRIAL_SUMMARIES": json.dumps(trials_summary, ensure_ascii=False),
-                "SOLVED_TRIAL_COUNT": str(solved_count),
+                "SOLVED_TRIAL_COUNT": str(rubric_pass_count),
                 "TRIAL_COUNT": str(SOLVER_TRIALS_PER_ROUND),
                 "STAGE_J_VERIFICATION": json.dumps(_compact(verification_report), ensure_ascii=False),
                 "ROUND_INDEX": str(round_index),
+                "CALIBRATION_JUDGE_CONTEXT": _judge_calibration_context(calibration_version, domain),
             })
             judge_sandbox = DockerSandbox(
                 image_tag, image_archive, judge_workspace, round_dir / "judge-sandbox", sandbox_policy
@@ -789,18 +904,37 @@ def run_refinement_loop(stage_h_output: Path, output_dir: Path | None = None, li
                            "message": f"round {round_index}/{MAX_VERIFICATION_ROUNDS}: GLM judge evaluating all three solver trials; up to {JUDGE_TIMEOUT_SECONDS // 60} minutes and ${judge_cost_limit:.2f}"})
             judge_output = round_dir / "judge_trajectories"
             judge_result = RefinementJudgeAgent(
-                judge_output, judge_sandbox, max_cost_usd=judge_cost_limit,
+                judge_output, judge_sandbox, max_cost_usd=judge_cost_limit, operator_category=package_manifest.get("category"),
                 timeout_seconds=JUDGE_TIMEOUT_SECONDS, progress=scoped_progress(round_index, "judge"),
             ).run(judge_prompt)
             if any(event.get("exhausted") for event in judge_result.get("glm_upstream_retry_events", [])):
                 raise RuntimeError("Stage I judge exhausted upstream or proxy recovery retries; the round is infrastructure-incomplete")
             if judge_result.get("agent_status") != "completed":
                 raise RuntimeError(judge_result.get("error") or "Stage I judge failed")
+            judge_summary_source = judge_workspace / "judge-summary.md"
+            if not judge_summary_source.is_file():
+                raise RuntimeError("Stage I judge did not create the required Markdown artifact: /workspace/judge-summary.md")
+            judge_summary_text = judge_summary_source.read_text(encoding="utf-8")
+            judge_summary_bullets = [
+                line for line in judge_summary_text.splitlines()
+                if re.match(r"^-\s+\S", line)
+            ]
+            if not 10 <= len(judge_summary_bullets) <= 20:
+                raise RuntimeError(
+                    "Stage I judge-summary.md must contain 10 to 20 Markdown bullets using '- '"
+                )
+            (round_dir / "judge-summary.md").write_text(judge_summary_text, encoding="utf-8")
             if isinstance(judge_result.get("estimated_glm_cost_usd"), (int, float)):
                 glm_judge_spend_usd += float(judge_result["estimated_glm_cost_usd"])
 
+            # Difficulty and routing use the judge's objective assessment.
+            # Never silently substitute the grader count for missing or uncertain judgments.
+            solved_count = substantive_solve_count(judge_result.get("objective_assessments"), SOLVER_TRIALS_PER_ROUND)
+            observed_difficulty = "hard" if solved_count == 0 else "easy" if solved_count == SOLVER_TRIALS_PER_ROUND else "moderate"
             judge_response_warnings = _judge_response_warnings(judge_result)
-            verifiable = judge_result.get("verifiable") is True
+            calibration_report = JudgeReport.from_dict(judge_result["calibration_report"])
+            _write_json(round_dir / "calibration-report.json", calibration_report.to_dict())
+            verifiable = judge_result.get("verifiable") is True and not judge_response_warnings
             grading_issues = judge_result.get("grading_issues") is True
             task_issues = judge_result.get("task_issues") is True
             difficulty = observed_difficulty if verifiable else None
@@ -812,6 +946,7 @@ def run_refinement_loop(stage_h_output: Path, output_dir: Path | None = None, li
 
             round_record = {
                 "round": round_index, "revision_count_before_round": revision_count,
+                "idea_id": idea_id_getter() if idea_id_getter else "idea-01",
                 "verification": str(verification_path), "trials": trials_summary,
                 "verification_package_snapshot": str(round_stage_h.resolve()),
                 "judge": str(round_dir / "judge-report.json"),
@@ -820,6 +955,10 @@ def run_refinement_loop(stage_h_output: Path, output_dir: Path | None = None, li
                 "verifiable": verifiable, "grading_issues": grading_issues, "task_issues": task_issues,
                 "difficulty": difficulty,
                 "observed_difficulty": observed_difficulty, "solved_trial_count": solved_count,
+                "rubric_pass_count": rubric_pass_count, "objective_assessments": judge_result["objective_assessments"],
+                "next_action": judge_result.get("next_action"),
+                "new_idea_recommended": judge_result.get("next_action") == "new_idea",
+                "new_idea_started": False,
                 "trial_count": SOLVER_TRIALS_PER_ROUND,
                 "judge_response_warnings": judge_response_warnings,
             }
@@ -830,12 +969,62 @@ def run_refinement_loop(stage_h_output: Path, output_dir: Path | None = None, li
                 shutil.copytree(working_package, candidate_dir, symlinks=True)
                 candidate = {
                     "round": round_index, "difficulty": difficulty,
-                    "solved_trial_count": solved_count, "package": candidate_dir,
+                    "solved_trial_count": solved_count, "rubric_pass_count": rubric_pass_count, "package": candidate_dir,
+                    "stage_h_output": str(round_stage_h.resolve()),
+                    "idea_id": idea_id_getter() if idea_id_getter else "idea-01",
                 }
                 candidate_versions.append(candidate)
                 rank = {"hard": 3, "moderate": 2, "easy": 1}[difficulty]
                 if selected_version is None or rank >= {"hard": 3, "moderate": 2, "easy": 1}[selected_version["difficulty"]]:
                     selected_version = candidate  # Latest version wins ties.
+
+            pivot_due = _should_start_new_idea(
+                round_index=round_index,
+                next_action=judge_result.get("next_action"),
+            )
+            if pivot_due and round_index < MAX_VERIFICATION_ROUNDS and new_idea_callback is not None:
+                pivot_brief = str(judge_result.get("new_idea_brief") or "").strip()
+                if not pivot_brief:
+                    pivot_brief = (
+                        "Current shortcomings:\n"
+                        f"{judge_result.get('summary', '')}\n"
+                        f"{judge_result.get('revision_brief', '')}\n"
+                        "Avoid in the next idea:\n"
+                        "Do not repeat the shortcomings identified above. Choose a new concept "
+                        "independently within the sampled category and subcategory."
+                    )
+                safe_progress({
+                    "stage": f"I/round-{round_index}/judge", "state": "pivot_recommended",
+                    "message": f"Judge recommends a new Stage B idea after round {round_index}",
+                })
+                from_idea_id = idea_id_getter() if idea_id_getter else "idea-01"
+                replacement_stage_h = Path(new_idea_callback(round_index, pivot_brief, working_package)).resolve()
+                replacement_status = _read_json(replacement_stage_h / "status.json")
+                if replacement_status.get("status") not in {"implementation_useable", "implementation_verified"}:
+                    raise ValueError("Stage B-H pivot did not produce a Stage H package that passed final verification")
+                shutil.rmtree(working_i)
+                shutil.copytree(replacement_stage_h, working_i, symlinks=True, ignore=shutil.ignore_patterns("verification", "stage-i"))
+                working_package = working_i / "task-package"
+                package_manifest = _read_json(working_package / "manifest.json")
+                task_id = package_manifest.get("task_id", "task")
+                domain = f"{package_manifest.get('category', '')}/{package_manifest.get('subcategory', '')}"
+                calibration_version = package_manifest.get("calibration_version", calibration_version)
+                anchor_metadata_path = working_package / "workspace" / "anchors" / "metadata.json"
+                anchor_metadata = _read_json(anchor_metadata_path) if anchor_metadata_path.exists() else {"anchors": []}
+                report["concept_pivots"].append({
+                    "after_round": round_index,
+                    "from_idea_id": from_idea_id,
+                    "feedback": pivot_brief,
+                    "trigger": "judge_recommended",
+                    "stage_h_output": str(replacement_stage_h),
+                    "task_id": task_id,
+                    "to_idea_id": idea_id_getter() if idea_id_getter else "idea-01",
+                })
+                round_record["new_idea_started"] = True
+                round_record["routing_reason"] = report["concept_pivots"][-1]["trigger"]
+                if local_round_index < max_rounds:
+                    _wait_before_next_round(round_index, safe_progress)
+                continue
 
             if _accept_verifiable_round_without_revision(
                 verifiable=verifiable,
@@ -849,10 +1038,10 @@ def run_refinement_loop(stage_h_output: Path, output_dir: Path | None = None, li
             if round_index >= MAX_VERIFICATION_ROUNDS:
                 if selected_version is not None:
                     final_disposition = "retained_best_verifiable"
-                    report["retention_note"] = "Four rounds ended before the task reached moderate; retained the hardest verifiable version and recorded its actual difficulty."
+                    report["retention_note"] = "Four rounds ended before a verifiable non-easy task was accepted; retained the hardest verifiable version, including easy if no harder version qualified."
                 else:
                     final_disposition = "discarded_unverifiable"
-                    report["discard_reason"] = "No round produced a verifiable task package."
+                    report["discard_reason"] = "No round produced a complete, verifiable task package."
                 break
 
             revision_dir = round_dir / "revision-workspace"
@@ -862,9 +1051,8 @@ def run_refinement_loop(stage_h_output: Path, output_dir: Path | None = None, li
             shutil.copytree(working_package, baseline_dir / "package", symlinks=True)
             shutil.copytree(judge_workspace, baseline_dir / "judge-experiments", symlinks=True)
             (baseline_dir / "trials").mkdir()
-            shutil.copytree(round_dir / "trial-1", baseline_dir / "trials" / "trial-1", symlinks=True)
-            shutil.copytree(round_dir / "trial-2", baseline_dir / "trials" / "trial-2", symlinks=True)
-            shutil.copytree(round_dir / "trial-3", baseline_dir / "trials" / "trial-3", symlinks=True)
+            for trial_index in range(1, SOLVER_TRIALS_PER_ROUND + 1):
+                shutil.copytree(round_dir / f"trial-{trial_index}", baseline_dir / "trials" / f"trial-{trial_index}", symlinks=True)
             _write_json(baseline_dir / "judge-report.json", reviser_judge_report)
             shutil.copy2(verification_path, baseline_dir / "stage-i-verification.json")
             revision_package = revision_dir / "package"
@@ -886,9 +1074,17 @@ def run_refinement_loop(stage_h_output: Path, output_dir: Path | None = None, li
                 "TASK_PROMPT": evidence["task_prompt"],
                 "RUBRIC": json.dumps(evidence["rubric"], ensure_ascii=False),
                 "JUDGE_REPORT": json.dumps(_compact(reviser_judge_report), ensure_ascii=False),
+                "CALIBRATION_PLAYBOOK": load_generator_playbook() if calibration_version is not None else "",
+                "CALIBRATION_FAILURES": json.dumps(
+                    {"summary": calibration_report.summary,
+                     "failed_check_ids": calibration_report.failed_check_ids,
+                     "failed_checks": [item.to_dict() for item in calibration_report.checks if not item.passed]},
+                    ensure_ascii=False,
+                ),
                 "JUDGE_RESPONSE_NOTES": json.dumps(judge_response_warnings, ensure_ascii=False),
                 "DETERMINISTIC_TRIAL_RESULTS": json.dumps({
                     "solved_trial_count": solved_count,
+                    "rubric_pass_count": rubric_pass_count,
                     "trial_count": SOLVER_TRIALS_PER_ROUND,
                     "difficulty": observed_difficulty,
                 }, ensure_ascii=False),
@@ -910,7 +1106,7 @@ def run_refinement_loop(stage_h_output: Path, output_dir: Path | None = None, li
             safe_progress({"stage": f"I/round-{round_index}/reviser", "state": "started",
                            "message": f"round {round_index}/{MAX_VERIFICATION_ROUNDS}: reviser addressing {', '.join(revision_goals) or 'judge findings'}; {reviser_time_limit_note} and ${repair_cost_limit:.2f}"})
             repair_result = RefinementRepairAgent(
-                reviser_output, revision_sandbox, max_cost_usd=repair_cost_limit,
+                reviser_output, revision_sandbox, max_cost_usd=repair_cost_limit, operator_category=package_manifest.get("category"),
                 timeout_seconds=REPAIR_TIMEOUT_SECONDS, experience_memory_path=experience_memory_path,
                 progress=scoped_progress(round_index, "reviser"),
             ).run(revision_prompt)
@@ -980,6 +1176,14 @@ def run_refinement_loop(stage_h_output: Path, output_dir: Path | None = None, li
                 raise ValueError("Stage I revision synthetic manifest must use the version 1 schema")
             manifest["files"] = [{"path": name, "sha256": digest} for name, digest in synthetic_hashes.items()]
             _write_json(manifest_path, manifest)
+            from infra.stage_h_dependencies import apply_reviser_solver_requests
+            revised_environment = apply_reviser_solver_requests(
+                original_package_manifest.get("environment_plan"), reviser_output
+            )
+            if revised_environment is not None:
+                if "environment_plan" not in original_package_manifest:
+                    original_package_manifest["legacy_dependency_inference"] = True
+                original_package_manifest["environment_plan"] = revised_environment
             _refresh_package_manifest(revision_package, original_package_manifest)
             if repair_result["status"] == "discarded":
                 safe_progress({"stage": "I/reviser", "state": "discarded",
@@ -994,18 +1198,6 @@ def run_refinement_loop(stage_h_output: Path, output_dir: Path | None = None, li
                                "message": "Reviser found no justified changes; stopping with the best verifiable version"})
                 if selected_version is not None:
                     final_disposition = "retained_best_verifiable"
-                elif judge_response_warnings:
-                    reviewed_candidate_dir = round_dir / "reviser-accepted-candidate"
-                    shutil.copytree(working_package, reviewed_candidate_dir, symlinks=True)
-                    selected_version = {
-                        "round": round_index, "difficulty": observed_difficulty,
-                        "solved_trial_count": solved_count, "package": reviewed_candidate_dir,
-                    }
-                    candidate_versions.append(selected_version)
-                    final_disposition = (
-                        "accepted_hard" if solved_count == 0 else "accepted_moderate"
-                        if solved_count < SOLVER_TRIALS_PER_ROUND else "retained_best_verifiable"
-                    )
                 else:
                     final_disposition = "discarded_unverifiable"
                 break
@@ -1035,13 +1227,18 @@ def run_refinement_loop(stage_h_output: Path, output_dir: Path | None = None, li
             report["selected_round"] = selected_version["round"]
             report["difficulty"] = selected_version["difficulty"]
             report["solved_trial_count"] = selected_version["solved_trial_count"]
+            report["rubric_pass_count"] = selected_version["rubric_pass_count"]
             report["selected_task_package"] = str(working_package.resolve())
+            report["stage_h_output"] = selected_version.get("stage_h_output", str(working_i.resolve()))
+            report["selected_idea_id"] = selected_version.get("idea_id", "idea-01")
         else:
             report["selected_round"] = None
             report["difficulty"] = None
             report["solved_trial_count"] = None
+            report["stage_h_output"] = str(working_i.resolve())
+            report["selected_idea_id"] = None
         report["status"] = final_disposition
-        report["accepted"] = final_disposition in {"accepted_hard", "accepted_moderate"}
+        report["accepted"] = selected_version is not None
         report["benchmark_retained"] = selected_version is not None
         report["glm_solved"] = bool(selected_version and selected_version["solved_trial_count"] > 0)
         report["glm_submitted"] = any(
@@ -1119,6 +1316,9 @@ def run_refinement_loop(stage_h_output: Path, output_dir: Path | None = None, li
                        "artifact": str(output_dir / "report.json")})
         return output_dir / "report.json"
     except Exception as exc:
+        if isinstance(exc, InfrastructureError):
+            report["status"] = "infrastructure_error"
+            report["infrastructure_error"] = exc.diagnostic
         report["error"] = f"{type(exc).__name__}: {exc}"
         report["estimated_glm_solver_cost_usd"] = glm_solver_spend_usd
         report["estimated_glm_judge_cost_usd"] = glm_judge_spend_usd
@@ -1127,11 +1327,11 @@ def run_refinement_loop(stage_h_output: Path, output_dir: Path | None = None, li
         report["completed_at_utc"] = datetime.now(timezone.utc).isoformat()
         _write_json(output_dir / "report.json", report)
         _write_json(output_dir / "status.json", {
-            "status": "failed", "error": report["error"],
+            "status": report["status"], "error": report["error"],
             "report": str((output_dir / "report.json").resolve()),
         })
         if not any(isinstance(item, dict) and item.get("stage_i_output") == str(output_dir) for item in lineage_entries):
-            lineage_entries.append({"task_id": task_id, "outcome": "failed", "anchors": anchor_metadata.get("anchors", []),
+            lineage_entries.append({"task_id": task_id, "outcome": "infrastructure_error" if isinstance(exc, InfrastructureError) else "failed", "anchors": anchor_metadata.get("anchors", []),
                                     "stage_i_output": str(output_dir), "error": report["error"]})
             _write_json(lineage_memory, {"lineage_entries": lineage_entries})
         raise

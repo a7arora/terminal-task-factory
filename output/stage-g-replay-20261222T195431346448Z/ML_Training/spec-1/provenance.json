@@ -1,0 +1,151 @@
+{
+  "stage": "G",
+  "model_id": "glm-5.3-flash",
+  "estimated_glm_cost_usd": 0.06239157,
+  "glm_accounting": {
+    "phase": "stage_g_reviewer",
+    "estimated_spent_usd": 0.06239157,
+    "estimated_remaining_usd": 0.43760843,
+    "budget_usd": 0.5,
+    "input_tokens": 106365,
+    "total_input_tokens": 130109,
+    "output_tokens": 91449,
+    "cache_read_tokens": 23744,
+    "cache_write_tokens": 0,
+    "cost_breakdown_usd": {
+      "uncached_input": 0.01595475,
+      "cached_input": 0.0007123199999999999,
+      "cache_write_input": 0.0,
+      "assumed_missing_usage": 0.0,
+      "output": 0.0457245
+    },
+    "rates_usd_per_million_tokens": {
+      "input": 0.15,
+      "cached_input": 0.03,
+      "output": 0.5
+    },
+    "responses_with_usage": 4,
+    "responses_without_usage": 0,
+    "responses_assumed_usage": 0,
+    "unresolved_missing_usage_responses": 0,
+    "assumed_usage_cost_usd": 0.0,
+    "tracking": "Z.ai final response usage plus fixed assumptions for missing-usage responses; cache reads use the cached-input rate, cache writes use the regular input rate",
+    "completed_phases": [],
+    "total_estimated_spend_usd": 0.06239157
+  },
+  "usage": {
+    "phase": "stage_g_reviewer",
+    "estimated_spent_usd": 0.06239157,
+    "estimated_remaining_usd": 0.43760843,
+    "budget_usd": 0.5,
+    "input_tokens": 106365,
+    "total_input_tokens": 130109,
+    "output_tokens": 91449,
+    "cache_read_tokens": 23744,
+    "cache_write_tokens": 0,
+    "cost_breakdown_usd": {
+      "uncached_input": 0.01595475,
+      "cached_input": 0.0007123199999999999,
+      "cache_write_input": 0.0,
+      "assumed_missing_usage": 0.0,
+      "output": 0.0457245
+    },
+    "rates_usd_per_million_tokens": {
+      "input": 0.15,
+      "cached_input": 0.03,
+      "output": 0.5
+    },
+    "responses_with_usage": 4,
+    "responses_without_usage": 0,
+    "responses_assumed_usage": 0,
+    "unresolved_missing_usage_responses": 0,
+    "assumed_usage_cost_usd": 0.0,
+    "tracking": "Z.ai final response usage plus fixed assumptions for missing-usage responses; cache reads use the cached-input rate, cache writes use the regular input rate",
+    "completed_phases": [],
+    "total_estimated_spend_usd": 0.06239157
+  },
+  "model_outputs_transcript": "/Users/adiarora/Developer/terminal_task_factory/output/stage-g-replay-20261222T195431346448Z/ML_Training/spec-1/agent-session/model-outputs.jsonl",
+  "model_wire_trace": "/Users/adiarora/Developer/terminal_task_factory/output/stage-g-replay-20261222T195431346448Z/ML_Training/spec-1/agent-session/model-wire-trace.jsonl",
+  "agent": {
+    "elapsed_seconds": 1454.9588544592261,
+    "time_limit_seconds": 5400,
+    "max_cost_usd": 0.5,
+    "glm_accounting": {
+      "phase": "stage_g_reviewer",
+      "estimated_spent_usd": 0.06239157,
+      "estimated_remaining_usd": 0.43760843,
+      "budget_usd": 0.5,
+      "input_tokens": 106365,
+      "total_input_tokens": 130109,
+      "output_tokens": 91449,
+      "cache_read_tokens": 23744,
+      "cache_write_tokens": 0,
+      "cost_breakdown_usd": {
+        "uncached_input": 0.01595475,
+        "cached_input": 0.0007123199999999999,
+        "cache_write_input": 0.0,
+        "assumed_missing_usage": 0.0,
+        "output": 0.0457245
+      },
+      "rates_usd_per_million_tokens": {
+        "input": 0.15,
+        "cached_input": 0.03,
+        "output": 0.5
+      },
+      "responses_with_usage": 4,
+      "responses_without_usage": 0,
+      "responses_assumed_usage": 0,
+      "unresolved_missing_usage_responses": 0,
+      "assumed_usage_cost_usd": 0.0,
+      "tracking": "Z.ai final response usage plus fixed assumptions for missing-usage responses; cache reads use the cached-input rate, cache writes use the regular input rate",
+      "completed_phases": [],
+      "total_estimated_spend_usd": 0.06239157
+    },
+    "tool_calls": []
+  },
+  "warning_cost_threshold_usd": 0.375,
+  "warning_elapsed_threshold_seconds": 4050.0,
+  "warning_events": [],
+  "prompt_sha256": "84d6020cf9afe7f926ec1e01af2496104d8bb2747203caf525f92fdf6b5eac34",
+  "artifact_type": "independent_spec_review_and_conservative_revision",
+  "schema_repair_retries_allowed": 1,
+  "json_repair_agent": null,
+  "attempts": [
+    {
+      "attempt": 1,
+      "prompt_sha256": "84d6020cf9afe7f926ec1e01af2496104d8bb2747203caf525f92fdf6b5eac34",
+      "usage": {
+        "phase": "stage_g_reviewer",
+        "estimated_spent_usd": 0.06239157,
+        "estimated_remaining_usd": 0.43760843,
+        "budget_usd": 0.5,
+        "input_tokens": 106365,
+        "total_input_tokens": 130109,
+        "output_tokens": 91449,
+        "cache_read_tokens": 23744,
+        "cache_write_tokens": 0,
+        "cost_breakdown_usd": {
+          "uncached_input": 0.01595475,
+          "cached_input": 0.0007123199999999999,
+          "cache_write_input": 0.0,
+          "assumed_missing_usage": 0.0,
+          "output": 0.0457245
+        },
+        "rates_usd_per_million_tokens": {
+          "input": 0.15,
+          "cached_input": 0.03,
+          "output": 0.5
+        },
+        "responses_with_usage": 4,
+        "responses_without_usage": 0,
+        "responses_assumed_usage": 0,
+        "unresolved_missing_usage_responses": 0,
+        "assumed_usage_cost_usd": 0.0,
+        "tracking": "Z.ai final response usage plus fixed assumptions for missing-usage responses; cache reads use the cached-input rate, cache writes use the regular input rate",
+        "completed_phases": [],
+        "total_estimated_spend_usd": 0.06239157
+      },
+      "validation_error": null
+    }
+  ]
+}

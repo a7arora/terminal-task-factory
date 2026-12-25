@@ -105,7 +105,7 @@ def test_twenty_minutes_triggers_urgent_mode():
 def test_urgent_instruction_removes_all_model_callable_tools_and_reports_remaining():
     payload = {
         "system": [{"type": "text", "text": "Base Stage C instructions"}],
-        "tools": [{"name": "search_experience_cards"}],
+        "tools": [{"name": "get_transferable_lessons"}],
         "tool_choice": "auto",
     }
     status = {

@@ -4,15 +4,16 @@ stages:
   B:
     idea_generation: 16000
   C:
-    idea_review: 16000
+    idea_review: 24000
   D:
     novelty_review: 16000
   F:
-    specification_author: 32000
+    specification_author: 48000
   G:
-    specification_reviewer: 32000
+    specification_reviewer: 48000
   H:
     task_package_generation: 64000
+    h_reviewer: 64000
     validation_repair: 64000
     package_repair: 64000
   I:
@@ -22,4 +23,4 @@ stages:
   J:
     experience_card_distiller: 64000
   shared:
-    json_repair: 16000
+    json_repair: 25000

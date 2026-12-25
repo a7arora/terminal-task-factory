@@ -9,10 +9,13 @@ import socket
 import ssl
 import threading
 import time
+import uuid
+from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
 
 from .agent_timer import AgentTimer
+from .trace_viewer import render_safely
 from .zai_rate_limit import (
     RETRY_DELAYS_SECONDS,
     RETRYABLE_UPSTREAM_STATUSES,
@@ -28,6 +31,111 @@ from .glm_pricing import (
     DEFAULT_OUTPUT_USD_PER_MTOK,
     estimate_usage_cost_usd,
 )
+
+
+class _SSETraceState:
+    """Incrementally parse a response's SSE frames without changing its bytes."""
+
+    def __init__(self, proxy: "GLMAccountingProxy", request_number: int):
+        self.proxy = proxy
+        self.request_number = request_number
+        self.buffer = bytearray()
+        self.content_block_types: list[str] = []
+        self.blocks: dict[int, dict] = {}
+        self.active_block_index: int | None = None
+        self.thinking_chunks: list[str] = []
+        self.text_chunks: list[str] = []
+        self.stop_reason = None
+        self.received_message_stop = False
+        self.latest_usage: dict | None = None
+        self.raw_usage_events: list[dict] = []
+
+    def feed(self, chunk: bytes, *, final: bool = False) -> None:
+        self.buffer.extend(chunk)
+        while True:
+            match = _find_sse_boundary(self.buffer)
+            if match is None:
+                break
+            index, width = match
+            frame = bytes(self.buffer[:index])
+            del self.buffer[:index + width]
+            if frame:
+                self._parse_frame(frame)
+        if final and self.buffer:
+            self._parse_frame(bytes(self.buffer))
+            self.buffer.clear()
+
+    def _parse_frame(self, frame: bytes) -> None:
+        event_type = ""
+        data_lines = []
+        for line in frame.replace(b"\r\n", b"\n").split(b"\n"):
+            if line.startswith(b"event:"):
+                event_type = line[6:].strip().decode("utf-8", "replace")
+            elif line.startswith(b"data:"):
+                data_lines.append(line[5:].lstrip())
+        if not data_lines:
+            return
+        raw_data = b"\n".join(data_lines)
+        try:
+            data = json.loads(raw_data)
+        except (ValueError, TypeError):
+            data = raw_data.decode("utf-8", "replace")
+        if self.proxy.on_stream_event is not None:
+            self.proxy.on_stream_event(self.request_number, event_type or "message", data)
+        if not isinstance(data, dict):
+            return
+        if event_type == "content_block_start":
+            block = data.get("content_block") or {}
+            index = data.get("index")
+            if isinstance(index, int):
+                self.active_block_index = index
+                self.blocks[index] = block if isinstance(block, dict) else {}
+            kind = str(block.get("type", "unknown")) if isinstance(block, dict) else "unknown"
+            self.content_block_types.append(kind)
+        elif event_type == "content_block_delta":
+            index = data.get("index")
+            delta = data.get("delta") or {}
+            if isinstance(index, int):
+                self.active_block_index = index
+            if isinstance(delta, dict):
+                kind = delta.get("type")
+                if kind == "thinking_delta" and isinstance(delta.get("thinking"), str):
+                    self.thinking_chunks.append(delta["thinking"])
+                elif kind == "text_delta" and isinstance(delta.get("text"), str):
+                    self.text_chunks.append(delta["text"])
+                elif kind == "input_json_delta" and isinstance(index, int):
+                    block = self.blocks.setdefault(index, {})
+                    block["_input_json_chunks"] = block.get("_input_json_chunks", "") + str(delta.get("partial_json", ""))
+        elif event_type == "message_delta":
+            delta = data.get("delta") or {}
+            if isinstance(delta, dict) and "stop_reason" in delta:
+                self.stop_reason = delta.get("stop_reason")
+            usage = data.get("usage")
+            if isinstance(usage, dict):
+                self.latest_usage = dict(usage)
+                self.raw_usage_events.append(dict(usage))
+        elif event_type == "message_stop":
+            self.received_message_stop = True
+
+    def tool_calls(self) -> list[dict]:
+        calls = []
+        for index in sorted(self.blocks):
+            block = self.blocks[index]
+            if block.get("type") == "tool_use":
+                calls.append({
+                    "id": block.get("id"), "name": block.get("name"),
+                    "input_json": block.get("_input_json_chunks", ""),
+                })
+        return calls
+
+
+def _find_sse_boundary(buffer: bytearray) -> tuple[int, int] | None:
+    candidates = []
+    for marker in (b"\n\n", b"\r\n\r\n"):
+        index = buffer.find(marker)
+        if index >= 0:
+            candidates.append((index, len(marker)))
+    return min(candidates) if candidates else None
 
 
 class GLMUsageMeter:
@@ -214,7 +322,8 @@ class GLMAccountingProxy:
                  warning_after_seconds: float | None = None,
                  warning_time_limit_seconds: float | None = None,
                  warning_reasons_sent: set[str] | None = None,
-                 reasoning_effort: str | None = None):
+                 reasoning_effort: str | None = None,
+                 trace_path: str | os.PathLike | None = None):
         self.upstream = urlsplit(upstream_base_url)
         if self.upstream.scheme != "https" or not self.upstream.hostname:
             raise ValueError("GLM upstream must be an https URL")
@@ -232,6 +341,9 @@ class GLMAccountingProxy:
         if reasoning_effort is not None and reasoning_effort not in {"low", "medium", "high", "max"}:
             raise ValueError("reasoning_effort must be low, medium, high, or max")
         self.reasoning_effort = reasoning_effort
+        configured_trace_path = trace_path or os.environ.get("TASKFORGE_GLM_WIRE_TRACE_PATH")
+        self.trace_path = os.fspath(configured_trace_path) if configured_trace_path else None
+        self._trace_lock = threading.Lock()
         self.server: ThreadingHTTPServer | None = None
         self.thread: threading.Thread | None = None
         self.on_request = None
@@ -253,6 +365,75 @@ class GLMAccountingProxy:
         self._warning_reasons_sent = warning_reasons_sent if warning_reasons_sent is not None else set()
         self._warning_lock = threading.Lock()
         self._deadline: float | None = None
+
+    def _write_wire_trace(self, record: dict) -> None:
+        if not self.trace_path:
+            return
+        path = os.path.abspath(self.trace_path)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with self._trace_lock:
+            with open(path, "a", encoding="utf-8") as stream:
+                stream.write(json.dumps(record, ensure_ascii=False, default=str) + "\n")
+                stream.flush()
+
+    @staticmethod
+    def _relay_sse_stream(response, client_writer, stream_state: _SSETraceState) -> None:
+        """Tee upstream chunks to the client while parsing the same bytes."""
+        try:
+            while True:
+                chunk = response.read(8192)
+                if not chunk:
+                    break
+                stream_state.feed(chunk)
+                client_writer.write(chunk)
+                client_writer.flush()
+            stream_state.feed(b"", final=True)
+        except Exception:
+            stream_state.feed(b"", final=True)
+            raise
+
+    def _finalize_response_trace(self, *, request_id: str, request_number: int, attempt: int,
+                                 started_at_utc: str, started_mono: float, http_status: int | None,
+                                 is_streaming: bool, request_payload: dict,
+                                 stream_state: _SSETraceState, latest_usage: dict | None,
+                                 stream_error: str | None, meter_request: bool,
+                                 command: str) -> dict:
+        """Commit response usage once and persist its complete or partial wire trace."""
+        if latest_usage is None:
+            latest_usage = stream_state.latest_usage
+        try:
+            if meter_request and command == "POST":
+                if latest_usage is not None:
+                    self.meter.add_usage(latest_usage)
+                elif http_status is not None and http_status < 400:
+                    self.meter.mark_missing_usage()
+        except Exception as exc:
+            if stream_error is None:
+                stream_error = f"{type(exc).__name__}: {exc}"
+        record = {
+            "request_id": request_id,
+            "request_number": request_number,
+            "attempt": attempt,
+            "started_at_utc": started_at_utc,
+            "ended_at_utc": datetime.now(timezone.utc).isoformat(),
+            "duration_s": round(time.monotonic() - started_mono, 6),
+            "http_status": http_status,
+            "is_streaming": is_streaming,
+            "request": {key: request_payload.get(key) for key in
+                ("model", "max_tokens", "thinking", "reasoning_effort", "system", "tools", "messages")
+                if key in request_payload},
+            "content_block_types": stream_state.content_block_types,
+            "thinking_text": "".join(stream_state.thinking_chunks),
+            "output_text": "".join(stream_state.text_chunks),
+            "tool_calls": stream_state.tool_calls(),
+            "stop_reason": stream_state.stop_reason,
+            "received_message_stop": stream_state.received_message_stop,
+            "stream_error": stream_error,
+            "final_usage": latest_usage,
+            "raw_usage_events": stream_state.raw_usage_events,
+        }
+        self._write_wire_trace(record)
+        return record
 
     def _active_elapsed(self) -> float:
         if self.agent_timer is not None:
@@ -510,7 +691,6 @@ class GLMAccountingProxy:
                 meter_request = self.path.split("?", 1)[0].endswith("/v1/messages")
                 headers_sent = False
                 response = None
-                saw_usage = False
                 buffered_response_body: bytes | None = None
                 status = outer.meter.status()
                 if outer.meter.max_cost_usd is not None and status["estimated_spent_usd"] is not None and status["estimated_spent_usd"] >= outer.meter.max_cost_usd:
@@ -674,21 +854,143 @@ class GLMAccountingProxy:
                         time.sleep(delay)
                         return True
 
+                    base_request = {}
+                    try:
+                        parsed = json.loads(request_body or b"{}")
+                        if isinstance(parsed, dict):
+                            base_request = parsed
+                    except (UnicodeDecodeError, ValueError):
+                        pass
                     for attempt in range(max_upstream_attempts):
                         response = None
                         response_headers = {}
                         conn = http.client.HTTPSConnection(
                             outer.upstream.hostname, outer.upstream.port or 443, timeout=600
                         )
+                        request_id = str(uuid.uuid4())
+                        started_at_utc = datetime.now(timezone.utc).isoformat()
+                        started_mono = time.monotonic()
+                        stream_state = _SSETraceState(outer, upstream_request_number)
+                        latest_usage = None
+                        stream_error = None
+                        content_type = ""
+                        response_body = b""
+                        is_streaming = bool(base_request.get("stream"))
                         try:
                             conn.request(self.command, path, body=request_body, headers=headers)
                             response = conn.getresponse()
                             response_headers = {k.lower(): v for k, v in response.getheaders()}
-                            # Buffer model responses before returning headers to the SDK. This
-                            # distinguishes a completed response without usage from a lost response.
+                            content_type = response_headers.get("content-type", "")
+                            http_status = response.status
+                            is_streaming = is_streaming or content_type.startswith("text/event-stream")
+
+                            # Retryable errors are buffered for classification; successful SSE is
+                            # relayed byte-for-byte as soon as each upstream read yields data.
+                            retry_status = meter_request and self.command == "POST" and (
+                                response.status in RETRYABLE_UPSTREAM_STATUSES or response.status == 429
+                            )
+                            if content_type.startswith("text/event-stream") and not retry_status:
+                                self.send_response(response.status)
+                                for key, value in response.getheaders():
+                                    if key.lower() not in {"connection", "transfer-encoding", "content-length", "content-encoding"}:
+                                        self.send_header(key, value)
+                                self.send_header("Connection", "close")
+                                self.end_headers()
+                                headers_sent = True
+                                self.close_connection = True
+                                outer._relay_sse_stream(response, self.wfile, stream_state)
+                                if not stream_state.received_message_stop:
+                                    stream_error = "StreamEndedBeforeMessageStop"
+                                latest_usage = stream_state.latest_usage
+                                return
+
                             response_body = response.read()
+                            if is_streaming:
+                                stream_state.feed(response_body, final=True)
+                                latest_usage = stream_state.latest_usage
+                            elif content_type.startswith("application/json"):
+                                try:
+                                    data = json.loads(response_body)
+                                    if outer.on_stream_event is not None:
+                                        outer.on_stream_event(upstream_request_number, "http_response", data)
+                                    if isinstance(data, dict) and isinstance(data.get("usage"), dict):
+                                        latest_usage = dict(data["usage"])
+                                except (ValueError, TypeError):
+                                    pass
+
+                            if not meter_request or self.command != "POST":
+                                buffered_response_body = response_body
+                                break
+
+                            if response.status in RETRYABLE_UPSTREAM_STATUSES:
+                                error_code = parse_error_code(response_body)
+                                if is_retryable_upstream_error(response.status, response_body):
+                                    kind = f"upstream_{response.status}" if error_code != "1234" else "zai_network_1234"
+                                    retry_after = outer._retry_after_seconds(response_headers.get("retry-after"))
+                                    if server_error_retry_index >= len(RETRY_DELAYS_SECONDS):
+                                        outer._record_upstream_retry({"request_number": upstream_request_number,
+                                            "attempt": attempt + 1, "status": response.status, "code": error_code,
+                                            "kind": kind, "retryable": True, "exhausted": True,
+                                            "reason": "retry_limit_reached"})
+                                        buffered_response_body = response_body
+                                        break
+                                    delay = max(RETRY_DELAYS_SECONDS[server_error_retry_index], retry_after or 0.0)
+                                    remaining = outer._remaining_agent_seconds()
+                                    if remaining is not None and delay >= remaining:
+                                        outer._record_upstream_retry({"request_number": upstream_request_number,
+                                            "attempt": attempt + 1, "status": response.status, "code": error_code,
+                                            "kind": kind, "retryable": True, "exhausted": True,
+                                            "reason": "retry_delay_exceeds_agent_deadline",
+                                            "retry_after_seconds": retry_after, "required_delay_seconds": delay,
+                                            "remaining_agent_seconds": max(0.0, remaining)})
+                                        buffered_response_body = response_body
+                                        break
+                                    outer._record_upstream_retry({"request_number": upstream_request_number,
+                                        "attempt": attempt + 1, "status": response.status, "code": error_code,
+                                        "kind": kind, "retryable": True, "exhausted": False,
+                                        "retry_after_seconds": retry_after, "delay_seconds": delay})
+                                    server_error_retry_index += 1
+                                    response.close()
+                                    conn.close()
+                                    time.sleep(delay)
+                                    continue
+
+                            if response.status == 429:
+                                error_code = parse_error_code(response_body)
+                                if is_retryable_rate_limit(response.status, response_body):
+                                    retry_after = outer._retry_after_seconds(response_headers.get("retry-after"))
+                                    if rate_limit_retry_index < outer.MAX_UPSTREAM_429_RETRIES:
+                                        delay = max(RETRY_DELAYS_SECONDS[rate_limit_retry_index], retry_after or 0.0)
+                                        remaining = outer._remaining_agent_seconds()
+                                        if remaining is None or delay < remaining:
+                                            outer._record_rate_limit({"request_number": upstream_request_number,
+                                                "attempt": attempt + 1, "status": 429, "code": error_code,
+                                                "retryable": True, "retry_after_seconds": retry_after,
+                                                "delay_seconds": delay, "exhausted": False})
+                                            rate_limit_retry_index += 1
+                                            response.close()
+                                            conn.close()
+                                            time.sleep(delay)
+                                            continue
+                                    outer._record_rate_limit({"request_number": upstream_request_number,
+                                        "attempt": attempt + 1, "status": 429, "code": error_code,
+                                        "retryable": True, "exhausted": True,
+                                        "reason": "retry_delay_exceeds_agent_deadline" if rate_limit_retry_index < outer.MAX_UPSTREAM_429_RETRIES else "retry_limit_reached"})
+                                else:
+                                    outer._record_rate_limit({"request_number": upstream_request_number,
+                                        "attempt": attempt + 1, "status": 429, "code": error_code,
+                                        "retryable": False, "exhausted": False,
+                                        "reason": "non_retryable_provider_error"})
+                            buffered_response_body = response_body
+                            break
                         except Exception as exc:
+                            stream_error = f"{type(exc).__name__}: {exc}"
+                            if content_type.startswith("text/event-stream"):
+                                stream_state.feed(b"", final=True)
                             conn.close()
+                            if headers_sent:
+                                self.close_connection = True
+                                return
                             if (not meter_request or self.command != "POST"
                                     or not outer._is_transient_transport_error(exc)):
                                 raise
@@ -696,97 +998,22 @@ class GLMAccountingProxy:
                             if not wait_before_recovery(exc, kind, conn):
                                 break
                             continue
-
-                        if not meter_request or self.command != "POST":
-                            buffered_response_body = response_body
+                        finally:
+                            outer._finalize_response_trace(
+                                request_id=request_id, request_number=upstream_request_number,
+                                attempt=attempt + 1, started_at_utc=started_at_utc,
+                                started_mono=started_mono,
+                                http_status=response.status if response is not None else None,
+                                is_streaming=is_streaming, request_payload=base_request,
+                                stream_state=stream_state, latest_usage=latest_usage,
+                                stream_error=stream_error, meter_request=meter_request,
+                                command=self.command,
+                            )
                             conn.close()
-                            break
-
-                        if response.status in RETRYABLE_UPSTREAM_STATUSES:
-                            error_code = parse_error_code(response_body)
-                            if is_retryable_upstream_error(response.status, response_body):
-                                kind = (
-                                    f"upstream_{response.status}" if error_code != "1234"
-                                    else "zai_network_1234"
-                                )
-                                retry_after = outer._retry_after_seconds(response_headers.get("retry-after"))
-                                if server_error_retry_index >= len(RETRY_DELAYS_SECONDS):
-                                    outer._record_upstream_retry({
-                                        "request_number": upstream_request_number, "attempt": attempt + 1,
-                                        "status": response.status, "code": error_code, "kind": kind,
-                                        "retryable": True, "exhausted": True,
-                                        "reason": "retry_limit_reached",
-                                    })
-                                    buffered_response_body = response_body
-                                    conn.close()
-                                    break
-                                delay = max(RETRY_DELAYS_SECONDS[server_error_retry_index], retry_after or 0.0)
-                                remaining = outer._remaining_agent_seconds()
-                                if remaining is not None and delay >= remaining:
-                                    outer._record_upstream_retry({
-                                        "request_number": upstream_request_number, "attempt": attempt + 1,
-                                        "status": response.status, "code": error_code, "kind": kind,
-                                        "retryable": True, "exhausted": True,
-                                        "reason": "retry_delay_exceeds_agent_deadline",
-                                        "retry_after_seconds": retry_after, "required_delay_seconds": delay,
-                                        "remaining_agent_seconds": max(0.0, remaining),
-                                    })
-                                    buffered_response_body = response_body
-                                    conn.close()
-                                    break
-                                outer._record_upstream_retry({
-                                    "request_number": upstream_request_number, "attempt": attempt + 1,
-                                    "status": response.status, "code": error_code, "kind": kind,
-                                    "retryable": True, "exhausted": False,
-                                    "retry_after_seconds": retry_after, "delay_seconds": delay,
-                                })
-                                server_error_retry_index += 1
-                                response.close()
-                                conn.close()
-                                time.sleep(delay)
-                                continue
-
-                        if response.status == 429:
-                            error_code = parse_error_code(response_body)
-                            if is_retryable_rate_limit(response.status, response_body):
-                                retry_after = outer._retry_after_seconds(response_headers.get("retry-after"))
-                                if rate_limit_retry_index < outer.MAX_UPSTREAM_429_RETRIES:
-                                    delay = max(RETRY_DELAYS_SECONDS[rate_limit_retry_index], retry_after or 0.0)
-                                    remaining = outer._remaining_agent_seconds()
-                                    if remaining is None or delay < remaining:
-                                        outer._record_rate_limit({
-                                            "request_number": upstream_request_number, "attempt": attempt + 1,
-                                            "status": 429, "code": error_code, "retryable": True,
-                                            "retry_after_seconds": retry_after, "delay_seconds": delay,
-                                            "exhausted": False,
-                                        })
-                                        rate_limit_retry_index += 1
-                                        response.close()
-                                        conn.close()
-                                        time.sleep(delay)
-                                        continue
-                                outer._record_rate_limit({
-                                    "request_number": upstream_request_number, "attempt": attempt + 1,
-                                    "status": 429, "code": error_code, "retryable": True,
-                                    "exhausted": True,
-                                    "reason": "retry_delay_exceeds_agent_deadline" if rate_limit_retry_index < outer.MAX_UPSTREAM_429_RETRIES else "retry_limit_reached",
-                                })
-                            else:
-                                outer._record_rate_limit({
-                                    "request_number": upstream_request_number, "attempt": attempt + 1,
-                                    "status": 429, "code": error_code, "retryable": False,
-                                    "exhausted": False, "reason": "non_retryable_provider_error",
-                                })
-                        buffered_response_body = response_body
-                        conn.close()
-                        break
                     else:  # pragma: no cover - loop always breaks or completes
                         raise RuntimeError("upstream retry loop exited unexpectedly")
                     if local_proxy_error is not None:
-                        body = json.dumps({
-                            "type": "error",
-                            "error": {"type": "proxy_error", "message": local_proxy_error},
-                        }).encode()
+                        body = json.dumps({"type": "error", "error": {"type": "proxy_error", "message": local_proxy_error}}).encode()
                         self.send_response(502)
                         self.send_header("Content-Type", "application/json")
                         self.send_header("Content-Length", str(len(body)))
@@ -798,30 +1025,6 @@ class GLMAccountingProxy:
                     response_headers = {k.lower(): v for k, v in response.getheaders()}
                     self.send_response(response.status)
                     body = buffered_response_body
-                    content_type = response_headers.get("content-type", "")
-                    if content_type.startswith("text/event-stream"):
-                        normalized = body.replace(b"\r\n", b"\n")
-                        for event in normalized.split(b"\n\n"):
-                            if event:
-                                saw_usage = outer._read_sse_event(
-                                    event, upstream_request_number
-                                ) or saw_usage
-                        if meter_request and response.status < 400 and not saw_usage:
-                            outer.meter.mark_missing_usage()
-                    elif content_type.startswith("application/json"):
-                        try:
-                            data = json.loads(body)
-                            if outer.on_stream_event is not None:
-                                outer.on_stream_event(upstream_request_number, "http_response", data)
-                            has_usage = isinstance(data, dict) and isinstance(data.get("usage"), dict)
-                            if has_usage:
-                                outer.meter.add_usage(data["usage"])
-                                saw_usage = True
-                            elif meter_request and response.status < 400:
-                                outer.meter.mark_missing_usage()
-                        except (ValueError, TypeError):
-                            if meter_request and response.status < 400:
-                                outer.meter.mark_missing_usage()
                     for key, value in response.getheaders():
                         if key.lower() not in {"connection", "transfer-encoding", "content-length", "content-encoding"}:
                             self.send_header(key, value)
@@ -857,11 +1060,14 @@ class GLMAccountingProxy:
         return f"http://127.0.0.1:{self.server.server_port}"
 
     def __exit__(self, exc_type, exc, tb):
-        if self.server is not None:
-            self.server.shutdown()
-            self.server.server_close()
-        if self.thread is not None:
-            self.thread.join(timeout=2)
+        try:
+            if self.server is not None:
+                self.server.shutdown()
+                self.server.server_close()
+            if self.thread is not None:
+                self.thread.join(timeout=2)
+        finally:
+            render_safely(self.trace_path)
 
     def _read_sse_event(self, event: bytes, request_number: int) -> bool:
         event_type = ""
@@ -880,13 +1086,6 @@ class GLMAccountingProxy:
             data = raw_data.decode("utf-8", "replace")
         if self.on_stream_event is not None:
             self.on_stream_event(request_number, event_type or "message", data)
-        if event_type != "message_delta" or not isinstance(data, dict):
-            return False
-        try:
-            usage = data.get("usage") if isinstance(data, dict) else None
-            if isinstance(usage, dict):
-                self.meter.add_usage(usage)
-                return isinstance(usage.get("input_tokens"), int) and isinstance(usage.get("output_tokens"), int)
-        except (ValueError, TypeError):
-            pass
-        return False
+        # Kept for compatibility with callers that used this parser directly.
+        # Metering is response-scoped in _forward, where cumulative usage is committed once.
+        return event_type == "message_delta" and isinstance(data, dict) and isinstance(data.get("usage"), dict)

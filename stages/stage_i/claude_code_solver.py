@@ -15,6 +15,7 @@ from infra.model_output_logging import record_anthropic_output
 from infra.backends import AgentSpec
 from infra.backends.claude import ClaudeConversation, create_mcp_server, sdk_tool
 from infra.tool_call_logging import append_tool_call_markdown, log_tool_call
+from workflows.submission import resolve_finish_files
 
 class ClaudeCodeSolverAgent:
     def __init__(self, output_dir: Path, sandbox: Any, *, timeout_seconds: int,
@@ -42,7 +43,8 @@ class ClaudeCodeSolverAgent:
         assistant_turn_usages: list[dict[str, Any]] = []
         self.output_dir.mkdir(parents=True, exist_ok=True)
 
-        @sdk_tool("code_exec", "Run a bounded shell command inside the network-disabled Docker workspace.", {"cmd": str})
+        @sdk_tool("code_exec", "Run a bounded shell command inside the network-disabled Docker workspace.", {"type": "object", "properties": {"cmd": {"type": "string"},
+                  "persistent_background": {"type": "boolean"}}, "required": ["cmd"]})
         async def code_exec(args: dict[str, Any]) -> dict[str, Any]:
             nonlocal calls
             calls += 1
@@ -54,7 +56,7 @@ class ClaudeCodeSolverAgent:
                 result = {"returncode": None, "stdout": "", "stderr": "solver time limit reached", "timed_out": True}
             else:
                 command_timeout = max(1, min(600, int(remaining)))
-                result = self.sandbox.execute(command, command_timeout)
+                result = self.sandbox.execute(command, command_timeout, persistent_background=True) if args.get("persistent_background") is True else self.sandbox.execute(command, command_timeout)
             append_tool_call_markdown(self.output_dir / "tool_calls.md", server="taskforge_solver",
                                       tool="code_exec", inputs=args, outputs=result, call_number=calls)
             return {"content": [{"type": "text", "text": json.dumps(result, ensure_ascii=False)}]}
@@ -80,15 +82,12 @@ class ClaudeCodeSolverAgent:
         async def finish_tool(args: dict[str, Any]) -> dict[str, Any]:
             nonlocal finish
             summary, files = args.get("summary"), args.get("files")
-            root = (self.sandbox.workspace / "deliverable").resolve()
             if not isinstance(summary, str) or not summary.strip() or not isinstance(files, list) or not files:
                 return {"content": [{"type": "text", "text": "finish needs a summary and at least one file"}], "isError": True}
-            paths = []
-            for value in files:
-                path = Path(value).resolve() if isinstance(value, str) else Path("/")
-                if not path.is_relative_to(root) or not path.is_file():
-                    return {"content": [{"type": "text", "text": f"not an existing deliverable file: {value}"}], "isError": True}
-                paths.append(str(path))
+            try:
+                paths = [str(path) for path in resolve_finish_files(self.sandbox.workspace, files)]
+            except ValueError as exc:
+                return {"content": [{"type": "text", "text": str(exc)}], "isError": True}
             finish = {"summary": summary, "files": paths}
             if self.progress:
                 log_tool_call(self.progress, "I/solver", "taskforge_solver", "finish")
@@ -121,11 +120,12 @@ class ClaudeCodeSolverAgent:
             warning_after_seconds=self.timeout_seconds * warning_threshold_fraction(),
             warning_time_limit_seconds=self.timeout_seconds,
             started_at=started,
+            trace_path=self.output_dir / "model-wire-trace.jsonl",
         )
         try:
             with proxy:
                 spec = AgentSpec(
-                    role_instructions=(system_prompt + " There is no fixed tool-call limit; work within this solver trial's cost and one-hour time limits."),
+                    role_instructions=(system_prompt + f" There is no fixed tool-call limit; work within this solver trial's cost and {self.timeout_seconds // 3600}-hour time limits."),
                     model=GLM_CLAUDE_CODE_MODEL,
                     working_directory=self.sandbox.workspace,
                     mcp_servers={"taskforge_solver": server},
@@ -149,7 +149,8 @@ class ClaudeCodeSolverAgent:
                                 model_output = record_anthropic_output(
                                     model=GLM_CLAUDE_CODE_MODEL, stage="I/solver",
                                     call_index=len(assistant_turn_usages),
-                                    response={"content": list(message.blocks), "usage": usage or {}},
+                                    response={"content": list(message.blocks), "usage": usage or {},
+                                              "stop_reason": message.data.get("stop_reason")},
                                     path=self.output_dir / "model-outputs.jsonl",
                                     source="claude_agent_sdk_assistant_message",
                                 )
@@ -249,6 +250,7 @@ class ClaudeCodeSolverAgent:
             "agent_result": result_data, "sandbox": locals().get("sandbox_info"), "sandbox_stop": stopped,
             "transcript": str((self.output_dir / "tool-transcript.json").resolve()),
             "model_outputs_transcript": str((self.output_dir / "model-outputs.jsonl").resolve()),
+            "model_wire_trace": str((self.output_dir / "model-wire-trace.jsonl").resolve()),
         }
         (self.output_dir / "result.json").write_text(json.dumps(result, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         return result

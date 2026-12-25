@@ -282,6 +282,12 @@ def run_stage_e(idea: dict[str, Any], output_dir: Path, baseline_config_path: Pa
                 checkout = Path(temp_dir) / "repository"
                 clone_pinned_repository(identity, checkout)
                 source_tree = repository_tree_manifest(checkout)
+                if source_tree["symlink_count"] > 0:
+                    raise RepositorySourceError(
+                        f"Pinned repository {identity['owner_and_name']} contains "
+                        f"{source_tree['symlink_count']} symlink(s). Stage H requires a "
+                        "symlink-free workspace. Select a different repository."
+                    )
                 inventory = _inspect_repository(checkout, identity)
                 inventory["source_tree"] = {
                     key: source_tree[key] for key in ("file_count", "symlink_count", "total_bytes", "tree_sha256")

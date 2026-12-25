@@ -97,6 +97,7 @@ def model_output_record(
     tool_calls: list[dict[str, Any]] | None = None,
     usage: Any = None,
     source: str | None = None,
+    stop_reason: str | None = None,
 ) -> dict[str, Any]:
     tools = [dict(call) for call in (tool_calls or [])]
     allocation = proportional_token_estimate(total_output_tokens, response_text, reasoning_content, tools)
@@ -112,6 +113,7 @@ def model_output_record(
         "reasoning_content": reasoning_content,
         "tool_calls": tools,
         "usage": usage if isinstance(usage, dict) else (vars(usage) if usage is not None and hasattr(usage, "__dict__") else usage),
+        "stop_reason": stop_reason,
         "output_token_estimate": allocation,
     }
 
@@ -132,6 +134,7 @@ def record_anthropic_output(
         model=model, stage=stage, call_index=call_index,
         total_output_tokens=output_tokens, response_text=text,
         reasoning_content=reasoning, tool_calls=tools, usage=usage, source=source,
+        stop_reason=_field(response, "stop_reason"),
     )
     append_model_output(path, record)
     return record
@@ -145,6 +148,7 @@ def record_openai_output(
     usage: Any,
     path: Path | None = None,
     source: str | None = None,
+    stop_reason: str | None = None,
 ) -> dict[str, Any]:
     content = _field(message, "content", "") or ""
     if isinstance(content, list):
@@ -165,7 +169,7 @@ def record_openai_output(
         model=model, stage=stage, call_index=call_index,
         total_output_tokens=output_tokens, response_text=str(content),
         reasoning_content=str(_field(message, "reasoning_content", "") or ""),
-        tool_calls=calls, usage=usage_dict, source=source,
+        tool_calls=calls, usage=usage_dict, source=source, stop_reason=stop_reason,
     )
     append_model_output(path, record)
     return record

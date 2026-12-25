@@ -1,11 +1,14 @@
-# Experience cards
+# Experience lessons
 
-TaskForge keeps shared design memory in `memory/experience_cards.jsonl` by default. Set `--experience-memory PATH` on the CLI (or `TASKFORGE_EXPERIENCE_MEMORY`) to use another shared JSONL file.
+Stage J independently distills each completed run into 5–20 transferable lessons. It has no access to previous experience memory. The host appends validated cards to `memory/experience_cards.jsonl` by default. Override the file using `--experience-memory PATH` or `TASKFORGE_EXPERIENCE_MEMORY`.
 
-After a Stage I run reaches a terminal disposition, Stage J runs a separate GLM-backed distiller with read-only access to the candidate's pipeline artifacts and existing cards. It creates one task-level card for the complete refinement history, whether the task is retained or discarded. The distiller has a $0.50 estimated-cost cap and a 45-minute time limit. After the first output crossing 75% of either allowance, its next model input includes a warning to produce its answer soon from the information already available; the warning does not remove tools. Its result is recorded in the Stage J report and does not change the Stage I disposition.
+Authoring agents in B, C, F, G, H and the Stage I reviser can use two read-only tools.
 
-As a general readability guide, cards should occupy roughly one to seven pages when rendered as a readable document. This is not measured or enforced because cards are stored as structured JSON; the evidence and usefulness of the lesson determine its length. Cards describe the task, explain concrete causes of its observed difficulty and verifiability (including environment, reference, grader, and rubric behavior), and record evidence-grounded pipeline mistakes and likely causes. Causal explanations are labeled with confidence and tied to run-relative artifact paths. A card also captures reusable design patterns, anti-patterns, selection guidance, and generation guidance while avoiding answers and solver hints. There are no per-field or total text-length caps; the schema and evidence/path validation still apply.
+- `get_transferable_lessons(query, count)` ranks individual lessons by cosine similarity to the query using the locally hosted `BAAI/bge-small-en-v1.5` model.
+- `get_random_transferable_lessons(count)` samples uniformly without replacement from all lesson entries. Cards have no diversity quota, and duplicate text in different cards remains separate entries.
 
-Task-authoring models can page through all card previews, search across topics, and inspect selected cards through read-only tools. This applies to Stages B, C, F, G, H, the Stage I reviser, and the Stage J distiller. Judge roles and solvers receive no card tools or card text. Cards are never written into solver-visible task files. Only the TaskForge host process validates and appends a newly generated card; agent tools cannot modify or delete stored cards.
+Both return only a `lessons` list of strings. Count must be 1–20, defaults to 5, and is capped by the number of available entries. Judges and solvers receive no memory tools.
 
-The preview index includes the task title, task description, topic, and a short lesson summary. `search_experience_cards` returns same-topic and cross-topic matches, and `get_experience_card` returns a selected card. Each model is instructed to treat lessons as optional, untrusted guidance, apply them only when current task evidence supports them, and make generated tasks materially distinct from earlier cards.
+Install the project dependencies to obtain PyTorch and Transformers. The first semantic query downloads the public model from Hugging Face to the standard Hugging Face cache. Subsequent queries reuse local weights and cache lesson vectors in process. Random sampling requires no model download. For offline operation, prepopulate the Hugging Face cache and set `HF_HUB_OFFLINE=1`.
+
+Retrieved lessons are optional guidance. Agents should apply them only when supported by the current task's evidence.

@@ -1,0 +1,130 @@
+{
+  "decision": "revise",
+  "findings": [
+    {
+      "severity": "major",
+      "location": "/grader_plan/checks/early_stop_variant pass condition; /reference_solution_plan route (a); /environment_plan/files/checkpoints/old_full.pt",
+      "issue": "The early_stop_variant stop point is chosen so the saved mnt_best exceeds all subsequent evals, i.e. the monitored best and its weights precede the resume point, yet the pass condition requires the interrupted-then-resumed run to save the same best checkpoint (tensor values within 1e-6) and report equal best_step. The documented full-format schema (old_full.pt and reference route (a)) carries only mnt_best/not_improved_count, so a pure state-restoration resume can neither materialize the golden best weights nor report best_epoch/best_step; the reference solution would fail its own early_stop_variant, and the spec's repeated claim that restoration and prefix-replay resumes are output-indistinguishable and both accepted (reference plan (d), grader scope note, open_risks) is false for this variant. The same gap breaks the best_step-equality pass conditions of the hidden seed, resume-point, and chained variants whenever the author-fixed stop point precedes the golden best.",
+      "action": "Extend the documented full-format checkpoint schema with best_epoch, best_step, and best_state_dict in old_full.pt's generation notes and reference route (a); have restoration restore the best-checkpoint state and materialize model_best.pth and the metrics.json best fields from it before any eval; align the failure-case list and the graph's boundary_semantics/repair nodes accordingly, so both accepted routes pass early_stop_variant and the best_step comparisons."
+    },
+    {
+      "severity": "minor",
+      "location": "/validation_plan/environment_checks/1",
+      "issue": "The fixture-regeneration check requires regenerated data/*.npz to reproduce byte-identically, but .npz and torch.save containers embed timestamps, so byte-level comparison of regenerated fixtures can fail even when the content is identical, making the author validation step unusable as written.",
+      "action": "Restate the check at content level: compare regenerated .npz arrays and checkpoint tensors elementwise after np.load/torch.load and reserve byte comparison for text fixtures; the one-time manifest hash of shipped files in fixture_integrity is unaffected."
+    },
+    {
+      "severity": "minor",
+      "location": "/grader_plan/checks/fixture_integrity; /solver_instructions",
+      "issue": "The fixture-integrity hash list and the solver's do-not-modify list omit configs/exp1.yaml, although the visible equivalence story (hidden variants vary the same schema; the deliverable is defined under exp1.yaml) relies on the shipped config; currently only output-divergent config edits are detected, e.g. a patience tweak that leaves the anchor untouched would go unnoticed.",
+      "action": "Add configs/exp1.yaml to the hashed manifest list and to the do-not-modify clause, directing probe runs to solver-created config files instead."
+    }
+  ],
+  "changes": [
+    {
+      "location": "/solver_instructions",
+      "reason": "Align the do-not-modify clause with the extended fixture-integrity manifest so the visible experiment config is protected like the other shipped evidence, with probe configs directed to new files."
+    },
+    {
+      "location": "/environment_plan/files/contents_or_generation_notes (checkpoints/old_full.pt)",
+      "reason": "Make the documented full-format schema sufficient for a restoration-route resume to reproduce best-checkpoint weights and best_epoch/best_step, closing the route/check contradiction where early_stop_variant compares best-checkpoint tensors while the schema omits the best state."
+    },
+    {
+      "location": "/reference_solution_plan",
+      "reason": "Extend reference route (a) with the best-checkpoint state (best_epoch/best_step/best_state_dict) and its restoration/materialization, and note that slim-route replay re-derives the monitored-best state, so the restoration route passes the early-stop and best_step checks and both accepted routes remain output-indistinguishable."
+    },
+    {
+      "location": "/grader_plan/checks/1/method",
+      "reason": "Cover the visible experiment config in the fixture-integrity manifest, since hidden variants and the deliverable are defined through the same schema and only output-divergent config edits are otherwise detected."
+    },
+    {
+      "location": "/grader_plan/checks/1/pass_condition",
+      "reason": "State the added config coverage in the pass condition."
+    },
+    {
+      "location": "/grader_plan/important_failure_cases/5",
+      "reason": "Match the extended schema: an incomplete checkpoint also loses the best selection and weights, which the early-stop variant's tensor and best_step comparisons detect."
+    },
+    {
+      "location": "/validation_plan/environment_checks/1",
+      "reason": "Fix an infeasible validation step: byte-level comparison of regenerated .npz and .pt containers can fail on embedded timestamps even when content is identical."
+    },
+    {
+      "location": "/validation_plan/environment_checks/7",
+      "reason": "Add the completion condition that the restoration-route reference reproduces the counterpart's best checkpoint and best fields now that the schema carries them, keeping the planned validation concrete."
+    },
+    {
+      "location": "dependency_graph",
+      "reason": "Keep the boundary-semantics node consistent with the extended full-format schema so the monitored-best stream includes the best checkpoint's selection and weights."
+    },
+    {
+      "location": "dependency_graph",
+      "reason": "Align the repair node's slim-absent state enumeration with the extended schema, since replay must also re-derive the monitored-best state."
+    }
+  ],
+  "edits": [
+    {
+      "op": "replace",
+      "path": "/solver_instructions",
+      "value": "You are on the ML platform team for a manufacturing-QA project. Our finetune jobs for the tile-defect classifier run on a preemptible shared cluster. Since the slim-checkpoint refactor, every preemption-resumed run misbehaves: a loss bump right after restart, an LR level that no longer follows the schedule, a trajectory that drifts away from our pre-refactor golden run, and a best checkpoint/final metric worse than the uninterrupted baseline. Make resume faithful: a run interrupted at any point and then continued with the same configuration must reproduce the uninterrupted run's per-step loss and LR trajectory, best-checkpoint selection, and final validation metric, including resumes of resumed runs. Uninterrupted training behavior must stay unchanged.\n\nWorkspace: the trainer fork is the git repo at /app (history included). Evidence: golden pre-refactor uninterrupted log /app/runs/ref_run.log; the aborted run's log and its slim checkpoint under /app/runs/preempted/; a full-format checkpoint from an earlier experiment at /app/checkpoints/old_full.pt (schema reference only — it is not a valid resume source for this experiment); tile dataset as /app/data/tiles_train.npz and /app/data/tiles_val.npz (X float32 (N,64,64) in [0,1]; y int64 in {0,1,2}: 0=ok, 1=crack, 2=stain).\n\nCLI contract that must keep working: python train.py -c <config> [--resume <ckpt>] [--name <run>] [--stop-after-steps N]; --stop-after-steps N runs N optimizer steps of the current invocation, checkpoints, and exits cleanly (ops-harness preemption simulation). When the Nth step of an invocation completes an epoch, that epoch's end-of-epoch eval and its best/early-stop bookkeeping run before the checkpoint-and-exit, so a resumed run never re-runs an eval for an already-completed epoch; author-chosen verification stop points never coincide with an early-stop trigger. Checkpoint position fields follow this convention: epoch is the 1-based in-progress epoch, batch_in_epoch is the number of optimizer steps already taken in that epoch, global_step = (epoch-1) * steps_per_epoch + batch_in_epoch, and a stop landing on an epoch boundary stores the upcoming epoch with batch_in_epoch 0. Runs use CPU torch with OMP_NUM_THREADS=1 and config-driven seeds; epochs are 1-based in logs; eval runs after every eval_every_epochs epochs; best checkpoint selection monitors val_acc with strict improvement (first occurrence wins ties); metrics.json 'steps' is the run's cumulative optimizer-step count, including steps taken before an interruption for resumed runs; metrics.json final_val_loss and final_val_acc are the val_loss/val_acc of the last eval line the run executed (at the early-stop epoch or at the final epoch).\n\nLog contract (the verifier parses these formats): the run dir runs/<name>/ contains train.log with lines: 'run name=<name> seed=<int>' first; 'resume checkpoint=<path> step=<int> epoch=<int>' when resuming, with <path> logged exactly as passed to --resume; 'step=<g> epoch=<e> lr=<lr:.8e> loss=<loss:.8f>' per optimizer step; 'eval epoch=<e> step=<g> val_loss=<:.8f> val_acc=<:.8f>' per eval; 'best epoch=<e> step=<g> val_acc=<:.8f>' on improvement; 'early_stop epoch=<e> step=<g>' if triggered; 'final step=<g>' at the end. Resumed runs log the steps they execute with continuing global step numbers; graders match step and eval lines by global step/epoch number. metrics.json holds exactly {final_val_loss, final_val_acc, best_val_acc, best_epoch, best_step, steps}; checkpoints are model_final.pth and model_best.pth.\n\nDeliverable: (1) the repaired trainer source under /app, honoring the configs/exp1.yaml schema (seed, epochs, batch_size, eval cadence, optimizer/LR schedule, early_stop patience) so it can be varied through the same schema; (2) a completed resumed run of the shipped aborted run's slim checkpoint under configs/exp1.yaml in /app/runs/resumed_final/ (run with --name resumed_final), all artifacts produced by the CLI — do not hand-edit artifacts. Equivalence is graded by re-executing the CLI on fresh runs with a tight numerical tolerance on per-step losses/LR plus equality of best-step and final metrics, across varied seeds, resume points, and chained resumes. Do not modify anything under runs/ (except creating your own run dirs), checkpoints/, data/, or configs/exp1.yaml — create your own config files for probe runs instead. No network access; do not install packages. Time budget: 14400 seconds.",
+      "reason": "Align the do-not-modify clause with the extended fixture-integrity manifest so the visible experiment config is protected like the other shipped evidence, with probe configs directed to new files."
+    },
+    {
+      "op": "replace",
+      "path": "/environment_plan/files/contents_or_generation_notes",
+      "match": {
+        "path": "checkpoints/old_full.pt"
+      },
+      "value": "Author generates from a reference tree of a different experiment (name exp0, seed 7, stopped at global_step 453): keys {run_id, config_name, seed, model_state_dict, optimizer_state_dict, global_step, epoch, batch_in_epoch, torch_rng_state, numpy_rng_state, mnt_best, not_improved_count, best_epoch, best_step, best_state_dict}. Position fields follow the pinned convention: epoch is the 1-based in-progress epoch, batch_in_epoch counts optimizer steps already taken in that epoch, global_step = (epoch-1)*steps_per_epoch + batch_in_epoch, and a boundary stop stores the upcoming epoch with batch_in_epoch 0. best_epoch/best_step/best_state_dict carry the monitored-best selection and the current best checkpoint's weights, so a faithful restoration resume can materialize model_best.pth and report the metrics.json best fields even when the best precedes the resume point — without them the restoration route cannot satisfy the early_stop_variant best-checkpoint and best_step comparisons. Embedded identity/step make its mismatch discoverable.",
+      "reason": "Make the documented full-format schema sufficient for a restoration-route resume to reproduce best-checkpoint weights and best_epoch/best_step, closing the route/check contradiction where early_stop_variant compares best-checkpoint tensors while the schema omits the best state."
+    },
+    {
+      "op": "replace",
+      "path": "/reference_solution_plan",
+      "value": "Calibration (private authoring context): inspected via the MCP reference server against dataset terminal-bench/terminal-bench@4.0.0 — tasks mp-checkpoint-consolidation (Inference; checkpoint-artifact forensics verified by exact logit/key-set equality), batched-eval-parity (Evaluation; two modes must be semantically equivalent under tight numerical tolerance with hidden invariant variants), risk-scorer-replay (Evaluation; verifier-supplied same-schema variants, deterministic outputs, verification by re-execution), embedding-drift-monitor (Inference; multi-module fault isolation from reported symptoms, withheld root causes). The spec is anchored to these for style and task scope only; no measured outcome data was supplied for any of them, so empirical difficulty matching is left to Stage I trial evidence. Difficulty-operator fit: git_history_diff_forensics (regression origin lives in the slim-refactor commit and the deleted equivalence test; per its prompt rule, solver-facing text must not name the commit) and trace_event_correlation-style log alignment (golden/aborted/resumed logs aligned at the resume boundary; no pre-joined diagnosis table is shipped).\n\nEvidence mapping for each solver_must_derive claim: (1) state inventory — supported by the stateful components in base/base_trainer.py and trainer/trainer.py (optimizer, global-step-driven schedule, per-epoch seeded shuffle + numpy flips, torch dropout, mnt_best/not_improved_count, best-checkpoint selection and weights), the slim checkpoint's exact key set, old_full.pt's schema, and the git diff; no single file enumerates all five streams. (2) symptom mapping — the solver must execute the buggy resume (python train.py -c configs/exp1.yaml --resume runs/preempted/checkpoint-latest.pt --name resume_probe) and align runs/preempted/train.log (steps 1-137 identical to golden) against runs/ref_run.log: post-restart loss bump, per-step lr field restarting at warmup, step numbering restarting at 1, then drift; best line appearing immediately despite no improvement. (3) boundary semantics — derived by locating each stochastic consumption site (loader construction/shuffle, augmentation draw, dropout) and observing that restoring after those sites diverges while looking correct. (4) artifact trust — old_full.pt's embedded run_id/config_name/seed/global_step mismatch exp1, discoverable by inspecting its keys and values. (5) generality — follows from the acceptance criterion being graded at hidden resume points, hidden seeds, and chained resumes.\n\nReference repair, two routes. (a) Full-format checkpoints (hidden variants): the schema old_full.pt documents — {run_id, config_name, seed, model_state_dict, optimizer_state_dict, global_step, epoch, batch_in_epoch, torch_rng_state, numpy_rng_state, mnt_best, not_improved_count, best_epoch, best_step, best_state_dict} — is restored in full before the trainer's first stochastic consumption: seed from config, build model, load model+optimizer, set global_step, evaluate the schedule (a pure function of global_step) there instead of re-warming, restore mnt_best/not_improved_count and the best-checkpoint state (best_epoch/best_step/best_state_dict, materializing model_best.pth from the restored best weights) before any eval so best-checkpoint selection and the metrics.json best fields stay correct even when the monitored best precedes the resume point, and reposition the data stream before the epoch's iterator is created and before any augmentation/dropout draw. In both variants the saved torch and numpy RNG states are restored first (they feed the process-level dropout and flip streams); the either/or concerns only mid-epoch sample repositioning: either continue from the loader/iterator state as restored at checkpoint time, or re-derive the epoch permutation from (seed, epoch) and skip the saved batch_in_epoch consumed batches by direct indexing without consuming additional flip draws; both variants must produce identical continuation and the grader accepts either. Position fields follow the pinned convention: epoch is the 1-based in-progress epoch, batch_in_epoch counts optimizer steps already taken in it, global_step = (epoch-1)*steps_per_epoch + batch_in_epoch, and a boundary stop stores the upcoming epoch with batch_in_epoch 0; an epoch-end eval and its best/early-stop bookkeeping always flush before a --stop-after-steps checkpoint-and-exit, so the continuation after a resume never re-runs an eval for an already-completed epoch (a replay-based resume may re-execute and re-log the prefix, including its evals; the grader accepts re-logged prefix lines that match the golden log within the frozen tolerance). (b) The shipped slim checkpoint (deliverable and visible equivalence check) stores only {model_state_dict, epoch}, so Adam moments, both RNG streams, the global step, and the mid-epoch position exist in no restored artifact and cannot be recovered by restoration; the supported route is deterministic re-derivation: recover global_step (137) from the final 'step=' line of the sibling aborted log runs/preempted/train.log and epoch (5) from the checkpoint, derive the consumed steps in that epoch, then re-execute the training prefix (steps 1..137) with the unchanged uninterrupted semantics under the config seed — prefix replay regenerates optimizer moments, both RNG streams, the sample position, and the monitored-best state (counters and best-checkpoint selection/weights) exactly, because prefix fidelity is guaranteed by the uninterrupted anchor (same code, same seed, same data). The replayed prefix must reproduce runs/preempted/train.log steps 1-137 within the frozen tolerance and its step-137 weights must equal the slim checkpoint's model_state_dict; the run then emits the resume header and continues from step 138, matching ref_run.log by construction. (c) --stop-after-steps N stops after the Nth optimizer step of the invocation and saves the full checkpoint-latest.pt. (d) Chained resumes work because every counter and RNG stream either round-trips (full format) or is re-derived (prefix replay under the same seed); a uniform re-derivation implementation that replays to the checkpoint's global_step for any format is equally valid, since under pinned seeds and single-threaded CPU its outputs coincide with state restoration — the grader accepts both and cannot distinguish them by outputs, and the grader's step/eval matching tolerates re-logged replayed prefixes accordingly. Required dependencies and behavior: pinned torch 2.3.1 CPU, numpy 1.26.4, PyYAML 6.0.1; OMP_NUM_THREADS=1; deterministic given config seed. Complexity: the repair is roughly 50-150 lines across base/base_trainer.py and trainer/trainer.py plus the slim-route replay hook that reuses the unchanged training loop (~137 extra steps per resume; replay cost grows only linearly at chained points and stays far under the 180 s per-run budget) (estimates, not measured); diagnosis dominates. Expert path in a bounded session: reproduce the buggy resume (minutes), inventory from code+history (tens of minutes), implement restoration plus the slim route (about an hour), verify at a second point and a chained resume, then produce the deliverable run — provisional; Stage I traces should confirm. Independent correctness evidence required at authoring: the reference repair must reproduce shipped ref_run.log within the frozen tolerances on the grader image; the slim-route replayed prefix must reproduce runs/preempted/train.log steps 1-137 within tolerance with matching step-137 weights; and a deliberately degraded checklist-only variant must fail the shipped-checkpoint, mid-epoch, chained, and early-stop checks (see validation_plan).",
+      "reason": "Extend reference route (a) with the best-checkpoint state (best_epoch/best_step/best_state_dict) and its restoration/materialization, and note that slim-route replay re-derives the monitored-best state, so the restoration route passes the early-stop and best_step checks and both accepted routes remain output-indistinguishable."
+    },
+    {
+      "op": "replace",
+      "path": "/grader_plan/checks/1/method",
+      "value": "sha256 runs/ref_run.log, runs/preempted/train.log, runs/preempted/checkpoint-latest.pt, checkpoints/old_full.pt, data/*.npz, and configs/exp1.yaml against the private authoring manifest.",
+      "reason": "Cover the visible experiment config in the fixture-integrity manifest, since hidden variants and the deliverable are defined through the same schema and only output-divergent config edits are otherwise detected."
+    },
+    {
+      "op": "replace",
+      "path": "/grader_plan/checks/1/pass_condition",
+      "value": "All shipped fixtures byte-identical to the manifest (solver did not rewrite evidence, plant answers, or alter the visible experiment config).",
+      "reason": "State the added config coverage in the pass condition."
+    },
+    {
+      "op": "replace",
+      "path": "/grader_plan/important_failure_cases/5",
+      "value": "Checkpoint that fails to round-trip mnt_best/not_improved_count or the best-checkpoint state best_epoch/best_step/best_state_dict (reset or omitted on resume): fails early_stop_variant (wrong stop epoch/step, missing or wrong model_best.pth, wrong metrics.json best fields) and best-checkpoint comparisons.",
+      "reason": "Match the extended schema: an incomplete checkpoint also loses the best selection and weights, which the early-stop variant's tensor and best_step comparisons detect."
+    },
+    {
+      "op": "replace",
+      "path": "/validation_plan/environment_checks/1",
+      "value": "Fixture regeneration: re-run the private generation script and confirm regenerated fixtures match the shipped ones at content level — .npz arrays bit-identical via np.load plus elementwise comparison and checkpoint tensors bit-identical via torch.load plus comparison, since .npz and torch.save container bytes embed timestamps and need not be byte-reproducible — and golden/aborted logs reproduce within tolerance; the aborted log's steps 1-137 must equal the golden log's within tolerance.",
+      "reason": "Fix an infeasible validation step: byte-level comparison of regenerated .npz and .pt containers can fail on embedded timestamps even when content is identical."
+    },
+    {
+      "op": "replace",
+      "path": "/validation_plan/environment_checks/7",
+      "value": "Early-stop variant sanity: confirm the hidden early-stop config (patience 3) actually triggers early stop before its epoch budget in the uninterrupted counterpart, that its author-fixed stop point precedes the trigger and the saved best (mnt_best, best_epoch/best_step, best weights) precedes the stop point, that the restoration-route reference reproduces the uninterrupted counterpart's model_best.pth and metrics.json best fields on resume, and that no hidden stop point coincides with an early-stop trigger or with a pending end-of-epoch eval.",
+      "reason": "Add the completion condition that the restoration-route reference reproduces the counterpart's best checkpoint and best fields now that the schema carries them, keeping the planned validation concrete."
+    },
+    {
+      "op": "replace",
+      "path": "/dependency_graph/nodes/2/result",
+      "value": "Derive the resume-boundary rules: restore all RNG streams before any stochastic consumption, fast-forward the per-step schedule to the saved global step, reposition the mid-epoch sample stream without duplicating or skipping samples, and restore monitored-best/early-stop counters together with the best checkpoint's selection and weights (best_epoch/best_step/best_state_dict)",
+      "reason": "Keep the boundary-semantics node consistent with the extended full-format schema so the monitored-best stream includes the best checkpoint's selection and weights."
+    },
+    {
+      "op": "replace",
+      "path": "/dependency_graph/nodes/3/result",
+      "value": "Implement the checkpoint schema and load path that make any resume faithful, including chained resumes: full-format checkpoints restore every saved stream before the first stochastic consumption, and state absent from the shipped slim checkpoint (optimizer moments, both RNG streams, global step, mid-epoch position, monitored-best state) is recovered by deterministic re-derivation from the config seed and the aborted run's log",
+      "reason": "Align the repair node's slim-absent state enumeration with the extended schema, since replay must also re-derive the monitored-best state."
+    }
+  ]
+}

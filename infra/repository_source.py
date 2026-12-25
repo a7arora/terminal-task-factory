@@ -74,16 +74,18 @@ def _run_git(args: list[str], *, timeout: int, cwd: Path | None = None) -> subpr
                           check=False, env=env)
 
 
-def clone_pinned_repository(repository: dict[str, str], destination: Path) -> dict[str, str]:
+def clone_pinned_repository(repository: dict[str, str], destination: Path, *, include_history: bool = False) -> dict[str, str]:
     """Clone and check out exactly the selected commit, including pinned submodules."""
     if shutil.which("git") is None:
         raise RepositorySourceError("git is required to materialize the selected repository")
     url = repository["url"]
     commit = repository["pinned_commit_sha"].lower()
-    clone = _run_git(["git", "clone", "--no-checkout", "--filter=blob:none", url, str(destination)], timeout=600)
+    clone_options = [] if include_history else ["--filter=blob:none"]
+    clone = _run_git(["git", "clone", "--no-checkout", *clone_options, url, str(destination)], timeout=600)
     if clone.returncode:
         raise RepositorySourceError(f"could not clone {url}: {clone.stderr[-3000:]}")
-    fetched = _run_git(["git", "-C", str(destination), "fetch", "--depth=1", "origin", commit], timeout=600)
+    fetch_options = [] if include_history else ["--depth=1"]
+    fetched = _run_git(["git", "-C", str(destination), "fetch", *fetch_options, "origin", commit], timeout=600)
     if fetched.returncode:
         raise RepositorySourceError(f"could not fetch pinned commit {commit}: {fetched.stderr[-3000:]}")
     checked = _run_git(["git", "-C", str(destination), "checkout", "--detach", commit], timeout=180)
@@ -175,11 +177,17 @@ def repository_tree_manifest(
     }
 
 
-def copy_repository_worktree(source: Path, destination: Path) -> None:
-    """Copy a checkout without any root or submodule .git metadata."""
+def copy_repository_worktree(source: Path, destination: Path, *, include_history: bool = False) -> None:
+    """Copy a checkout, optionally preserving its root Git metadata."""
     if destination.exists():
         raise FileExistsError(f"repository destination already exists: {destination}")
-    shutil.copytree(source, destination, symlinks=True, ignore=shutil.ignore_patterns(".git"))
+    if include_history and not (source / ".git").is_dir():
+        raise RepositorySourceError("repository history requested but root .git directory is missing")
+
+    def ignored(directory: str, names: list[str]) -> set[str]:
+        return {".git"} if ".git" in names and not (include_history and Path(directory) == source) else set()
+
+    shutil.copytree(source, destination, symlinks=True, ignore=ignored)
     # Validate after the copy so the destination cannot contain a link escaping
     # the package's dedicated repository subtree.
     repository_tree_manifest(destination)

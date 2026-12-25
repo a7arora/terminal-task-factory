@@ -1,0 +1,2295 @@
+{
+  "schema_version": "1.0.0",
+  "catalog_name": "terminal-task-factory-operators",
+  "categories": {
+    "rst_core": "10 cross-domain terminal-workflow and forensics operators adapted from RST.",
+    "software": "Databases, distributed systems, algorithms, compilers, and frontend performance.",
+    "science": "Biology/bioinformatics, formal mathematics, physics, chemistry, and experimental analysis.",
+    "ml": "GPU kernels, model serving, training pipelines, checkpoint management, and evaluation.",
+    "operations": "Logistics, dispatch, scheduling, finance/risk, insurance claims, and regulatory compliance.",
+    "hardware": "CAD modeling, RTL/SoC digital design, and physical/photonic layout routing.",
+    "media": "Audio/music DSP, visual/web layout verification, and degraded document extraction.",
+    "evolution_agent": "Shared task evolution operators.", 
+    "security": "Defensive binary/protocol inspection, cryptographic analysis, and input-validation hardening."
+  },
+  "operators": [
+    {
+      "id": "stripped_binary_protocol_reversal",
+      "name": "No Source Code",
+      "category": "security",
+      "tier": "domain_native",
+      "source_family": "domain_native_security",
+      "summary": "Provide only a stripped compiled binary or raw captured protocol traffic with no source code, requiring systematic binary/protocol reverse engineering to recover the format or state machine.",
+      "why_it_adds_difficulty": "Eliminates reading clean Python/C source. Solvers must actively use CLI reverse-engineering tools (objdump, strings, readelf, gdb, radare2, python struct/scapy) to probe behavior, reconstruct undocumented binary headers/checksums, and interact with or decode artifacts.",
+      "when_to_use": "Reverse engineering, binary format decoding, custom network protocol analysis, or legacy tool interoperability tasks.",
+      "when_not_to_use": "Tasks designed to trigger offensive exploit generation or malware authoring (keep tasks strictly defensive/analytical to avoid model safety refusals).",
+      "target_shortcuts_broken": [
+        "Running strings once and grabbing a plaintext flag or secret",
+        "Guessing a simple XOR or base64 wrapper without analyzing disassembly or packet state",
+        "Hardcoding output for a single sample capture instead of implementing a general decoder/client"
+      ],
+      "evidence_sources": [
+        "Stripped ELF binary (C/Rust/Go) and/or raw binary capture files (.bin, .pcap)",
+        "Sample valid/invalid inputs allowing dynamic probing of exit codes and outputs"
+      ],
+      "how_to_build": {
+        "environment_setup": "Compile a clean, defensive C/Rust binary implementing a custom binary file format, validator, or state-machine protocol (e.g., header + TLV frames + CRC/custom checksum + stateful handshake), strip symbols (`strip -s`), remove source files from the image, and ship sample valid captures alongside reverse-engineering CLI tools.",
+        "solution_steps": [
+          "Inspect: Inspect file headers, sections, imports, disassembly, and raw sample bytes using readelf/objdump/hexdump/gdb.",
+          "Derive: Reconstruct the exact binary struct layout, endianness, checksum algorithm, and state transitions.",
+          "Execute: Write a clean parser/decoder/client script implementing the recovered specification.",
+          "Validate: Cross-test the implementation against all provided samples and the binary validator itself.",
+          "Finalize: Produce the decoded outputs and/or reusable parser tool."
+        ]
+      },
+      "expected_artifacts": [
+        {
+          "role": "evidence",
+          "description": "Stripped binary and/or raw binary protocol samples."
+        },
+        {
+          "role": "intermediate",
+          "description": "Working parser/decoder/client implementation."
+        },
+        {
+          "role": "final",
+          "description": "Accurate decoded output verified on both public samples and fresh hidden binary inputs."
+        }
+      ],
+      "how_to_verify": "1) Assert exact decoded output on provided captures. 2) Run the solver's parser/client against freshly generated hidden binary payloads (different lengths, edge-case TLV tags, invalid checksums) to prove true protocol recovery.",
+      "anti_shortcut": "Never leave plaintext answers, unstripped debug symbols, or source files in the Docker layers; test on unseen generated payloads so single-file brute-forcing fails.",
+      "prompt_rule": {
+        "mention": [
+          "The defensive analysis/interoperability goal (e.g., recover decoder for legacy proprietary log format) and deliverable path.",
+          "Pointer to the binary and sample files."
+        ],
+        "hide": [
+          "Struct offsets, magic bytes, checksum polynomial, or internal state transitions.",
+          "Specific reverse-engineering commands."
+        ]
+      },
+      "concrete_example": {
+        "naive_baseline": "Parse a custom binary telemetry file whose header layout is documented in SPEC.md.",
+        "with_operator": "Remove SPEC.md and provide only a stripped legacy_reader binary plus 3 sample .tlm captures with variable-length compressed frames and a custom footer checksum. The solver must disassemble legacy_reader to build a general decoder.",
+        "why_solvers_struggle": "Agents rely on superficial strings/hexdump guesses and miss subtle endianness, bit-packing, or footer checksum rules until they trace disassembly carefully."
+      }
+    },
+    {
+      "id": "statistical_cryptanalysis_constraint",
+      "name": "Tight Cipher Clue Budget",
+      "category": "security",
+      "tier": "domain_native",
+      "source_family": "domain_native_security",
+      "summary": "Construct a synthetic classical or flawed-modern cryptographic puzzle with limited ciphertext or layered structure so brute-force key search times out and analytical cryptanalysis is required.",
+      "why_it_adds_difficulty": "Blocks naive key-space enumeration. Solvers must recognize and exploit genuine mathematical structure—index of coincidence, frequency analysis, crib dragging, nonce reuse, or algebraic relations—under a tight data budget.",
+      "when_to_use": "Defensive cryptography, cipher recovery, flawed-PRNG/nonce-reuse forensics, or cryptanalysis benchmark tasks.",
+      "when_not_to_use": "Tasks framed around attacking real production credentials or live networks (frame strictly as synthetic/educational cipher recovery to avoid safety refusals).",
+      "target_shortcuts_broken": [
+        "Brute-forcing tiny keyspaces with a simple Python loop",
+        "Running off-the-shelf single-layer cipher crackers without analyzing interleaving or nonce structure",
+        "Guessing English words without verifying key consistency across the full ciphertext"
+      ],
+      "evidence_sources": [
+        "Ciphertext files (and optional encryption helper/spec describing the cipher family without revealing the key)",
+        "Optional corpus/dictionary or known-header structure enabling statistical or crib-based recovery"
+      ],
+      "how_to_build": {
+        "environment_setup": "Generate a self-contained cryptanalysis challenge (e.g., interleaved polyalphabetic cipher, CTR-mode nonce reuse across multiple messages, or weak LCG stream cipher with partial known header) where keyspace >> 2^40 (un-brute-forceable) yet mathematically solvable in seconds via proper cryptanalysis.",
+        "solution_steps": [
+          "Inspect: Analyze ciphertext lengths, byte distributions, repeating patterns, and any provided cipher specification.",
+          "Derive: Identify the exploitable structural weakness (key-length period, keystream reuse XOR cancellation, linear recurrence, etc.).",
+          "Execute: Write a script implementing the statistical/algebraic attack (frequency scoring, Kasiski/IC, crib dragging, or linear solver).",
+          "Validate: Verify recovered key(s) cleanly decrypt every ciphertext block into coherent, schema-valid plaintext.",
+          "Finalize: Write the recovered plaintext and key to the required output files."
+        ]
+      },
+      "expected_artifacts": [
+        {
+          "role": "evidence",
+          "description": "Ciphertext corpus and any public cipher specification."
+        },
+        {
+          "role": "intermediate",
+          "description": "Cryptanalysis solver script."
+        },
+        {
+          "role": "final",
+          "description": "Exact recovered key(s) and decrypted plaintext verified by the grader."
+        }
+      ],
+      "how_to_verify": "1) Assert exact match of recovered plaintext and key(s) (or hash match for exact recovery). 2) Optionally run the solver's cryptanalysis script on a fresh hidden ciphertext generated with a different key of the same cipher family to confirm generality.",
+      "anti_shortcut": "Ensure keyspace cannot be brute-forced within the container timeout, remove any key-generation scripts/seeds from the image, and frame the prompt clearly as defensive/archival cipher recovery.",
+      "prompt_rule": {
+        "mention": [
+          "The archival/defensive decryption goal, ciphertext paths, and required output paths.",
+          "Any public cipher family details that cannot be inferred from ciphertext alone."
+        ],
+        "hide": [
+          "Key lengths, exact vulnerability hint (e.g., 'nonce was reused'), or the exact cryptanalysis algorithm to apply."
+        ]
+      },
+      "concrete_example": {
+        "naive_baseline": "Decrypt a single Caesar or short 3-letter XOR ciphertext by trying all keys.",
+        "with_operator": "Encrypt 6 structured English reports using two interleaved Vigenere keys of coprime lengths (e.g., 7 and 11) or reused stream-cipher nonces. Brute force is impossible; statistical index-of-coincidence and crib dragging recover both keys cleanly.",
+        "why_solvers_struggle": "Agents try standard single-key decoders, get garbled output, and struggle to decompose multi-layer or multi-message statistical structure systematically."
+      }
+    },
+    {
+      "id": "defense_in_depth_bypass_check",
+      "name": "Fix the Root Cause, Not One Example",
+      "category": "security",
+      "tier": "domain_native",
+      "source_family": "domain_native_security",
+      "summary": "Grade a defensive security patch against a diverse suite of bypass variants (encodings, symlinks, double-decoding, canonicalization) plus normal traffic so literal string-blocklists fail.",
+      "why_it_adds_difficulty": "Solvers routinely fix a reported vulnerability by adding a lazy regex or substring check (`if '../' in path: reject`). Testing canonicalization bypasses, encoded payloads, and edge-case legitimate inputs forces a proper root-cause fix.",
+      "when_to_use": "Web/API security patching, parser/sandbox hardening, path-traversal/SQLi/SSRF/authz remediation, or input-validation tasks.",
+      "when_not_to_use": "Pure cryptography or binary decoding tasks with no defensive code-patching surface.",
+      "target_shortcuts_broken": [
+        "Blacklist string filtering (blocking '../' or 'SELECT' literally)",
+        "Fixing only the single reproduction payload shown in the bug report",
+        "Over-blocking legitimate edge-case inputs to pass security checks"
+      ],
+      "evidence_sources": [
+        "Vulnerable application codebase and an example incident report / reproduction log",
+        "Existing functional test suite showing legitimate inputs that must continue to work"
+      ],
+      "how_to_build": {
+        "environment_setup": "Provide a realistic web app, file server, or query handler containing a real vulnerability class (e.g., path traversal, SQL injection, archive-extraction zip-slip, or broken authorization check) with one illustrative report—never showing the full bypass matrix.",
+        "solution_steps": [
+          "Inspect: Trace untrusted user input from entrypoint to sink across all handlers and helper modules.",
+          "Derive: Identify the root vulnerability class (e.g., missing canonical path containment check, string-interpolated SQL, unvalidated archive member paths).",
+          "Execute: Replace unsafe sinks with defense-in-depth primitives (parameterized queries, realpath + commonpath containment, allowlisted canonical checks).",
+          "Validate: Test both diverse bypass attempts (URL encoding, symlinks, nested paths, mixed case) and legitimate edge-case requests.",
+          "Finalize: Leave the patched application passing all functional and security checks."
+        ]
+      },
+      "expected_artifacts": [
+        {
+          "role": "evidence",
+          "description": "Vulnerable codebase and incident description."
+        },
+        {
+          "role": "intermediate",
+          "description": "Root-cause security patch across all affected entrypoints."
+        },
+        {
+          "role": "final",
+          "description": "Hardened service/library passing both functional and multi-variant bypass suites."
+        }
+      ],
+      "how_to_verify": "1) Run a comprehensive legitimate-functionality suite (including tricky benign names like 'report..final.txt' or quotes in names) to block over-restrictive regexes. 2) Run 8-15 distinct bypass variants (URL/double-encoding, symlinks, null bytes, sibling-prefix paths like /app/data_secret vs /app/data, alternate endpoints) and assert 100% rejection.",
+      "anti_shortcut": "Include sibling-directory prefix traps (breaking naive startswith('/app/data')) and benign lookalike inputs (breaking naive substring bans).",
+      "prompt_rule": {
+        "mention": [
+          "The defensive remediation goal, app location, and requirement to preserve legitimate functionality.",
+          "At most one brief symptom description without enumerating bypass vectors."
+        ],
+        "hide": [
+          "The verifier's bypass payload matrix (symlinks, double-encoding, sibling-prefix traps, etc.).",
+          "Exact library functions required for the fix."
+        ]
+      },
+      "concrete_example": {
+        "naive_baseline": "Fix a file-download endpoint so requesting ../../etc/passwd returns 403.",
+        "with_operator": "Verifier tests URL-encoded %2e%2e%2f, a symlink inside /app/public pointing outside, a sibling folder /app/public_private (defeating startswith), and a valid file named 'v1..2.txt'. Only realpath + Path.is_relative_to passes.",
+        "why_solvers_struggle": "Agents patch the literal '../' pattern or use str.startswith(base_dir) without resolving symlinks or path boundaries."
+      }
+    },
+    {
+      "id": "cache_index_regeneration",
+      "name": "Stale Cache",
+      "category": "rst_core",
+      "tier": "terminal_forensics",
+      "source_family": "configuration_state_migration",
+      "summary": "Seed a stale or poisoned local cache/index so fixing code or raw data alone silently serves outdated results until the cache is invalidated and rebuilt.",
+      "why_it_adds_difficulty": "Creates a silent failure mode where the tool exits 0 with clean formatting, yet returns outdated results. Forces the solver to verify outputs against raw source data, inspect configuration/CLI flags, and rebuild derived state instead of stopping after a one-line code fix.",
+      "when_to_use": "Tasks with a CLI tool, local search index, precomputed summary cache, build directory, or derived metadata store that supports cached execution.",
+      "when_not_to_use": "Simple one-off scripts with no persistent cache layer, or tasks where adding a cache layer feels contrived and unrelated to the core workflow.",
+      "target_shortcuts_broken": [
+        "One-shot bug fix without verifying output semantics against raw inputs",
+        "Trusting exit code 0 without cross-checking derived artifacts",
+        "Bypassing caching with --no-cache instead of repairing persisted derived state"
+      ],
+      "evidence_sources": [
+        "Local config file (e.g., config.yaml or settings.toml) enabling cache-read mode by default",
+        "CLI --help output documenting cache/index rebuild flags",
+        "Cache metadata file containing stale timestamps, source hashes, or schema version",
+        "Brief operational note in local README.md describing how the index is maintained"
+      ],
+      "how_to_build": {
+        "environment_setup": "Pre-populate a realistic stale cache/index directory (e.g., .cache/records.idx and metadata.json) generated from outdated inputs or buggy pre-fix code. Configure the CLI to read from this cache by default.",
+        "solution_steps": [
+          "Inspect: Cross-check default CLI output against raw source files and inspect config/CLI --help to locate the cache.",
+          "Derive: Compare cache metadata hashes/timestamps against current inputs to confirm staleness.",
+          "Execute: Fix the underlying source bug or data issue, then invoke the proper rebuild/re-index workflow.",
+          "Validate: Re-run the CLI in default cached mode (without --no-cache) and verify outputs match raw source expectations.",
+          "Finalize: Persist both the regenerated cache/index and the final deliverable artifact."
+        ]
+      },
+      "expected_artifacts": [
+        {
+          "role": "evidence",
+          "description": "Pre-existing stale cache metadata and config showing default cached reads."
+        },
+        {
+          "role": "intermediate",
+          "description": "Freshly regenerated cache/index file whose internal checksums or timestamps match current inputs."
+        },
+        {
+          "role": "final",
+          "description": "Final report or command output reflecting the updated inputs in default cached mode."
+        }
+      ],
+      "how_to_verify": "1) Assert the underlying source/data fix is present. 2) Assert the cache/index file exists, is valid/parseable, and its embedded hashes or entries match current source data. 3) Assert the final deliverable is semantically accurate. 4) Re-invoke the CLI in default cached mode inside the verifier and confirm it reproduces the exact expected output.",
+      "anti_shortcut": "Reject solutions that delete the cache directory instead of rebuilding it, hardcode the final output file while leaving the cache stale, or only pass when invoked with a cache-bypass flag.",
+      "prompt_rule": {
+        "mention": [
+          "The high-level user goal and final deliverable path.",
+          "1-2 fair workspace entry points (e.g., /app and /app/README.md)."
+        ],
+        "hide": [
+          "Any warning that a cache or index is stale.",
+          "Exact cache file paths or rebuild CLI flags discoverable from config/--help.",
+          "The verifier's re-invocation check in cached mode."
+        ]
+      },
+      "concrete_example": {
+        "naive_baseline": "Fix a one-line timestamp parser bug in a Python CLI that writes /app/summary.json from /app/data/.",
+        "with_operator": "Ship a pre-populated /app/.cache/records.idx created before the bug fix with use_cache: true in config.yaml. Fixing the parser still writes stale numbers until the solver diagnoses the cache and rebuilds it.",
+        "why_solvers_struggle": "Solvers see exit code 0 and valid JSON immediately after fixing the parser and prematurely finish unless they validate the numbers against raw data."
+      }
+    },
+    {
+      "id": "backup_rollback_idempotency",
+      "name": "Surviving a Second Run",
+      "category": "rst_core",
+      "tier": "terminal_forensics",
+      "source_family": "configuration_state_migration",
+      "summary": "Require a state-mutating script or pipeline to be idempotent across repeated runs and support safe backup/rollback without corrupting or duplicating data.",
+      "why_it_adds_difficulty": "Agents routinely write brittle one-shot shell commands or scripts that assume a clean starting directory. Re-running their deliverable a second time exposes duplicate rows, append-only file corruption, FileExistsError crashes, or destructive edits with no recovery path.",
+      "when_to_use": "Tasks that migrate databases, transform directory trees, patch configs, sync files, or build reusable CLI/automation scripts.",
+      "when_not_to_use": "Pure read-only analysis tasks that only inspect inputs and emit a single static report with no reusable script or state mutation.",
+      "target_shortcuts_broken": [
+        "Manual one-off shell fixes instead of a repeatable script",
+        "Append-only file writes or SQL INSERTs that duplicate records on rerun",
+        "Destructive in-place overwrites with no backup or atomic swap"
+      ],
+      "evidence_sources": [
+        "Local operational spec or README noting rerun safety or recovery conventions",
+        "Existing migration/sync script or Makefile target showing expected invocation interface",
+        "Pre-existing sample state (database, config directory, or target output folder)"
+      ],
+      "how_to_build": {
+        "environment_setup": "Provide an initial mutable workspace (e.g., SQLite DB, config directory, or incoming batch folder) plus a script entrypoint or CLI contract that applies changes.",
+        "solution_steps": [
+          "Inspect: Examine the target state store, existing entries, and expected CLI flags/backup conventions.",
+          "Derive: Identify unique keys/invariants needed for upsert or check-before-write idempotency and snapshot boundaries for rollback.",
+          "Execute: Implement the migration/update script with pre-change backup creation, idempotent writes, and a rollback entrypoint (if scoped).",
+          "Validate: Run the script once, snapshot outputs, run it a second time, verify zero drift/duplication, and test rollback restoration.",
+          "Finalize: Leave the workspace in the cleanly migrated state with verified backup metadata."
+        ]
+      },
+      "expected_artifacts": [
+        {
+          "role": "evidence",
+          "description": "Initial mutable state files/DB and local operational conventions."
+        },
+        {
+          "role": "intermediate",
+          "description": "Backup snapshot/manifest created prior to mutation and the repeatable automation script."
+        },
+        {
+          "role": "final",
+          "description": "Migrated target state that remains invariant after repeated executions."
+        }
+      ],
+      "how_to_verify": "1) Assert the initial post-solution state satisfies the semantic goal. 2) Capture hashes/row counts, re-execute the solver's script a second time, and assert exit code 0 with identical row counts, files, and checksums. 3) If rollback is part of the contract, execute rollback on a copy (or after state verification) and assert full restoration of original state.",
+      "anti_shortcut": "Reject solutions where the solver edited files manually without producing a working repeatable script, or where the second invocation fails, duplicates records, or wipes valid pre-existing entries.",
+      "prompt_rule": {
+        "mention": [
+          "The migration/automation goal and script entrypoint.",
+          "The high-level requirement that the workflow must be safe to re-run (and support rollback if required)."
+        ],
+        "hide": [
+          "Specific implementation patterns (e.g., SQLite UPSERT syntax, exact backup hashing logic).",
+          "How many times or in what exact sequence the private verifier will re-run the script."
+        ]
+      },
+      "concrete_example": {
+        "naive_baseline": "Write a script to import incoming_users.csv into users.db and normalize email addresses.",
+        "with_operator": "Require the import script to be idempotent on repeated runs and support --rollback using a pre-migration backup. Naive INSERT scripts double row counts or crash on UNIQUE constraints on the second run.",
+        "why_solvers_struggle": "Solvers test their script once on a clean database and forget to verify repeat-run behavior, partial-failure recovery, or backup integrity."
+      }
+    },
+    {
+      "id": "config_data_consistency",
+      "name": "Out-of-Sync Config & Data",
+      "category": "rst_core",
+      "tier": "terminal_forensics",
+      "source_family": "configuration_state_migration",
+      "summary": "Introduce realistic drift between configuration files and the actual data, fixtures, or code layout on disk so both must be reconciled before downstream processing succeeds.",
+      "why_it_adds_difficulty": "Prevents solvers from treating config files as trusted truth. Solvers must cross-reference YAML/JSON/TOML configs against real files, schemas, or local validators to identify and repair subtle mismatches.",
+      "when_to_use": "Multi-file pipelines, batch job runners, or applications governed by explicit configuration files (tasks.json, config.yaml, pyproject.toml).",
+      "when_not_to_use": "Tasks with no genuine config-to-data relationship. Do not collapse onto this operator as a generic default across consecutive runs.",
+      "target_shortcuts_broken": [
+        "Blindly trusting configuration metadata without verifying referenced paths or schemas on disk",
+        "Hardcoding final outputs while leaving the broken configuration unrepaired",
+        "Patching only one of multiple mismatched config/data pairs"
+      ],
+      "evidence_sources": [
+        "Primary config file (e.g., tasks.json, pipeline.yaml) with mismatched paths, renamed columns, or stale profiles",
+        "Local config validator script or schema file (e.g., check_config.sh or schema.json)",
+        "Actual workspace data files and directory structure contradicting the config"
+      ],
+      "how_to_build": {
+        "environment_setup": "Create realistic drift between a configuration file and workspace assets—such as renamed field keys, moved fixture paths, or an outdated format option—alongside a local schema or validator script.",
+        "solution_steps": [
+          "Inspect: Read the config file, inspect the actual directory/data files, and run any local validation script.",
+          "Derive: Map each config error to the true asset path, schema field, or supported option on disk.",
+          "Execute: Repair the config (and any malformed fixture data if applicable) and run the downstream pipeline.",
+          "Validate: Re-run the local validator to confirm clean config-data alignment.",
+          "Finalize: Produce reconciled outputs and summary counts matching the repaired configuration."
+        ]
+      },
+      "expected_artifacts": [
+        {
+          "role": "evidence",
+          "description": "Local validator/schema and raw workspace files revealing the true layout."
+        },
+        {
+          "role": "intermediate",
+          "description": "Repaired configuration file passing local validation."
+        },
+        {
+          "role": "final",
+          "description": "Downstream outputs generated cleanly from the reconciled config and data."
+        }
+      ],
+      "how_to_verify": "1) Assert the config file parses cleanly and passes schema/path validation against files on disk. 2) Assert all intermediate and final outputs correspond to every active entry in the repaired config. 3) Re-run the pipeline from the repaired config to confirm outputs are reproducible and not hardcoded.",
+      "anti_shortcut": "Reject solutions that bypass the config file with hardcoded CLI arguments, delete valid entries from the config just to silence errors, or leave the config broken while fabricating the final output.",
+      "prompt_rule": {
+        "mention": [
+          "The end-to-end processing goal and main deliverable path.",
+          "Fair pointer to the primary config file and workspace root."
+        ],
+        "hide": [
+          "Which specific lines or fields in the config are broken.",
+          "The exact command for running the local config validator if discoverable in README/scripts."
+        ]
+      },
+      "concrete_example": {
+        "naive_baseline": "Run a batch diff tool over fixed pairs listed in tasks.json and save reports.",
+        "with_operator": "tasks.json references two moved fixtures and a deprecated output format flag; check_config.sh flags errors. The solver must inspect disk paths, fix tasks.json, regenerate all diffs, and reconcile counts.",
+        "why_solvers_struggle": "Solvers often delete failing config entries instead of mapping them to their relocated files, or fix one error and miss downstream count mismatches."
+      }
+    },
+    {
+      "id": "artifact_inventory_reconciliation",
+      "name": "Out-of-Sync Checklist",
+      "category": "rst_core",
+      "tier": "terminal_forensics",
+      "source_family": "data_artifact_report_processing",
+      "summary": "Make a convenient pre-computed summary table incomplete or out of sync with the master manifest and raw files on disk so the solver must audit the full inventory.",
+      "why_it_adds_difficulty": "Frontier agents strongly prefer reading clean pre-digested summary CSVs/JSONs over auditing raw directories. Omitting late-arriving or re-run items from the summary table catches shortcutting solvers immediately.",
+      "when_to_use": "Reporting, data analysis, batch processing, or scientific/operations pipelines that include both raw artifacts and a manifest or pre-computed summary.",
+      "when_not_to_use": "Tasks with only a single input file where introducing a manifest and summary table would add artificial bureaucracy.",
+      "target_shortcuts_broken": [
+        "Relying exclusively on a pre-computed summary table without checking raw files",
+        "Ignoring archived, late-arriving, or re-issued artifacts referenced in a master manifest",
+        "Producing final reports whose totals do not reconcile with directory contents"
+      ],
+      "evidence_sources": [
+        "Master manifest or inventory file (e.g., manifest.csv or batch_index.json)",
+        "Raw artifact directory or per-batch archives containing items missing from the summary table",
+        "Stale or partial pre-computed summary table"
+      ],
+      "how_to_build": {
+        "environment_setup": "Provide a master manifest, raw artifact files (including 2-3 valid items sitting in a subfolder or archive, or re-run under updated IDs), and a pre-computed summary file that omits those items or retains stale entries.",
+        "solution_steps": [
+          "Inspect: Compare the master manifest, actual raw files on disk, and the pre-computed summary table.",
+          "Derive: Identify every missing, superseded, or unindexed artifact that belongs in the final scope.",
+          "Execute: Process the missing raw artifacts using the same pipeline logic as existing entries.",
+          "Validate: Reconcile total item counts, IDs, and checksums across manifest, processed records, and summary.",
+          "Finalize: Write the complete reconciled report and updated inventory summary."
+        ]
+      },
+      "expected_artifacts": [
+        {
+          "role": "evidence",
+          "description": "Master manifest and raw artifact folders showing items omitted from the pre-computed summary."
+        },
+        {
+          "role": "intermediate",
+          "description": "Reconciliation audit or updated unified dataset incorporating the missing raw items."
+        },
+        {
+          "role": "final",
+          "description": "Final report whose totals, entities, and conclusions incorporate the complete inventory."
+        }
+      ],
+      "how_to_verify": "1) Assert that the omitted/re-run items from the raw folder are explicitly present and correctly processed in the final deliverable. 2) Assert total counts and aggregate metrics match the full reconciled set, not the stale summary. 3) Assert any cross-referenced inventory/summary files agree internally.",
+      "anti_shortcut": "Reject any submission whose metrics or entity lists match the stale pre-computed summary, or that lists missing IDs without actually deriving their values from the raw files.",
+      "prompt_rule": {
+        "mention": [
+          "The reporting objective and final output path.",
+          "Fair pointer to the workspace directory or master manifest."
+        ],
+        "hide": [
+          "Any warning that the pre-computed summary table is incomplete or stale.",
+          "Which specific subfolder, archive, or IDs are missing."
+        ]
+      },
+      "concrete_example": {
+        "naive_baseline": "Compute outbreak clusters from a single pre-digested sequence_summary.csv.",
+        "with_operator": "Keep sequence_summary.csv, but place two late follow-up isolates referenced in master_manifest.csv inside /app/raw_batches/batch_04/. Solvers that skip the manifest miss two critical cases.",
+        "why_solvers_struggle": "Agents assume pre-aggregated summary tables are authoritative and rarely run set-difference checks between manifests, raw folders, and summary tables unless they look carefully."
+      }
+    },
+    {
+      "id": "data_quality_anomaly_investigation",
+      "name": "Clerical Mix-Up",
+      "category": "rst_core",
+      "tier": "terminal_forensics",
+      "source_family": "diagnostics_audit_forensics",
+      "summary": "Inject realistic, discoverable data anomalies—such as swapped IDs, duplicate barcodes, or corrupted records—whose contradictions must be detected and resolved before analysis.",
+      "why_it_adds_difficulty": "Breaks clean one-to-one joins across tables. Blindly merging tables silently corrupts downstream labels, totals, or groupings unless the solver runs cross-table sanity checks and resolves the discrepancy from corroborating clues.",
+      "when_to_use": "Multi-table analysis tasks across science, operations, finance, logs, or data engineering where cross-checking records is natural.",
+      "when_not_to_use": "Pure algorithmic or coding tasks with synthetic unit-test inputs where data-cleaning noise is unrelated to the skill being tested.",
+      "target_shortcuts_broken": [
+        "Blind inner/left joins without validating key uniqueness or cross-table consistency",
+        "Dropping anomalous rows silently instead of resolving them using corroborating evidence",
+        "Hardcoding final answers without documenting or fixing the underlying data discrepancy"
+      ],
+      "evidence_sources": [
+        "Two or more related tables (e.g., lab_results.csv and sample_metadata.csv) with a contradiction",
+        "Corroborating timestamps, QC metrics, batch logs, or audit notes proving which record is swapped or duplicated"
+      ],
+      "how_to_build": {
+        "environment_setup": "Inject 1-3 realistic clerical anomalies (e.g., two swapped sample IDs, a duplicate record with one partial/corrupted entry, or a unit-scale typo) accompanied by unmistakable corroborating clues in adjacent columns or logs.",
+        "solution_steps": [
+          "Inspect: Profile all input tables for duplicate keys, nulls, out-of-range values, and cross-table contradictions.",
+          "Derive: Use corroborating timestamps, control metrics, or batch records to determine the exact identity/correction for each anomalous row.",
+          "Execute: Clean/reconcile the records cleanly without discarding valid cases, then run the main analysis.",
+          "Validate: Confirm zero unresolved key collisions, impossible timestamps, or invariant violations remain.",
+          "Finalize: Emit the corrected final report plus an anomaly/QC reconciliation artifact if part of the workflow."
+        ]
+      },
+      "expected_artifacts": [
+        {
+          "role": "evidence",
+          "description": "Input tables and corroborating logs containing the discoverable contradiction."
+        },
+        {
+          "role": "intermediate",
+          "description": "Cleaned dataset or QC reconciliation log recording the identified anomaly and fix."
+        },
+        {
+          "role": "final",
+          "description": "Final analytical report computed on the reconciled data."
+        }
+      ],
+      "how_to_verify": "1) Assert the final report places the affected entities in their true post-correction categories/totals. 2) Assert the intermediate QC/cleaned artifact explicitly identifies the anomalous ID(s) and resolution rather than silently dropping them. 3) Verify the uncorrected naive-join answer is strictly rejected.",
+      "anti_shortcut": "Reject solutions that silently drop duplicate/conflicting rows, leave swapped entities misclassified, or produce results matching an uncleaned blind merge.",
+      "prompt_rule": {
+        "mention": [
+          "The investigative goal and required deliverables.",
+          "Fair pointers to the input data directories."
+        ],
+        "hide": [
+          "Whether or how many clerical errors exist in the data.",
+          "Which specific IDs, rows, or columns were swapped or duplicated."
+        ]
+      },
+      "concrete_example": {
+        "naive_baseline": "Join sequencing_metrics.csv and patient_metadata.csv on sample_id to identify outbreak clusters.",
+        "with_operator": "Swap two sample_id labels in one table while leaving collection timestamps and extraction-plate control reads intact. Blind joining puts a control sample inside the patient cluster.",
+        "why_solvers_struggle": "Solvers check df.isna() and df.duplicated() superficially, miss cross-table swaps that preserve row counts, and propagate the mislabeling into their final conclusions."
+      }
+    },
+    {
+      "id": "trace_event_correlation",
+      "name": "Piecing Together Raw Logs",
+      "category": "rst_core",
+      "tier": "terminal_forensics",
+      "source_family": "diagnostics_audit_forensics",
+      "summary": "Split critical timeline and causal clues across multiple raw operational logs (e.g., with timezone or ID-format differences) so the solver must correlate events to reconstruct root cause.",
+      "why_it_adds_difficulty": "Removes pre-joined timeline columns and giveaway documentation. A decoy explanation looks plausible in any single file, and the true causal chain only emerges once timestamps, request/batch IDs, and events are aligned across logs.",
+      "when_to_use": "Debugging, incident forensics, distributed systems, lab/workflow investigations, or operations tasks with natural operational logs.",
+      "when_not_to_use": "Math, CAD, or static compilation tasks that have no multi-event timeline or operational log sources.",
+      "target_shortcuts_broken": [
+        "Relying on a single summary file or SOP hint instead of reconstructing actual event order",
+        "Comparing naive string timestamps without normalizing timezones or clock offsets",
+        "Falling for a plausible decoy hypothesis supported by partial evidence"
+      ],
+      "evidence_sources": [
+        "2-4 raw log files (e.g., robot/worker logs, access logs, scheduler logs, audit trails)",
+        "Log headers, config files, or system notes indicating timezone conventions or ID mapping formats"
+      ],
+      "how_to_build": {
+        "environment_setup": "Move causal timestamps and batch/session linkages out of clean summary tables into separate raw logs (e.g., one in UTC ISO-8601, another in local hospital/server time, or linked via an intermediate run/request ID). Include a plausible decoy correlation that fails once timelines are properly aligned.",
+        "solution_steps": [
+          "Inspect: Discover all raw log files, inspect their formats, headers, and timezone/ID conventions.",
+          "Derive: Normalize timestamps to a common epoch/UTC scale and build the cross-log join keys.",
+          "Execute: Correlate co-occurring or causally ordered events across logs to isolate the true root cause and rule out decoys.",
+          "Validate: Verify that every claimed causal link satisfies temporal ordering and shared resource/batch constraints.",
+          "Finalize: Write the root-cause report and supporting correlated event timeline."
+        ]
+      },
+      "expected_artifacts": [
+        {
+          "role": "evidence",
+          "description": "Multiple raw operational logs with discoverable format/timezone conventions."
+        },
+        {
+          "role": "intermediate",
+          "description": "Normalized event-correlation trace linking IDs and timestamps across sources."
+        },
+        {
+          "role": "final",
+          "description": "Final diagnosis/report identifying the true causal chain and excluding decoys."
+        }
+      ],
+      "how_to_verify": "1) Assert the final report identifies the true causal source/sequence and excludes the decoy. 2) Assert the correlated timeline/evidence artifact references the actual cross-log event IDs and normalized timestamps. 3) Verify that a naive unnormalized-timestamp join yields the wrong answer and fails.",
+      "anti_shortcut": "Reject solutions that guess the final label without referencing correlated log evidence, or whose intermediate timeline contains unnormalized/impossible timestamp orderings.",
+      "prompt_rule": {
+        "mention": [
+          "The diagnostic goal and required final report.",
+          "Fair pointer to the logs directory."
+        ],
+        "hide": [
+          "Any hint about timezone mismatches, clock skew, or which specific log contains the decisive clue.",
+          "Any mention of the decoy explanation."
+        ]
+      },
+      "concrete_example": {
+        "naive_baseline": "Determine whether an outbreak cluster was real transmission or a lab spill using a clean metadata spreadsheet with batch and date columns.",
+        "with_operator": "Remove batch/date shortcuts from the main table and split them across extraction_robot.log (UTC), sequencer_runs.log, and ward_transfers.csv (local time). Two patients appear linked on the ward until normalized logs reveal co-processing on the same contaminated plate.",
+        "why_solvers_struggle": "Agents compare raw timestamp strings directly or only parse the cleanest CSV, missing the cross-log overlap that overturns their initial hypothesis."
+      }
+    },
+    {
+      "id": "git_history_diff_forensics",
+      "name": "Checking the Edit History",
+      "category": "rst_core",
+      "tier": "terminal_forensics",
+      "source_family": "diagnostics_audit_forensics",
+      "summary": "Place essential diagnostic context, regression origin, or lost configuration details inside git commit history, diffs, or branches rather than the current working tree.",
+      "why_it_adds_difficulty": "Forces active repository forensics. Everything in the current working directory looks syntactically clean, so solvers who only inspect current files miss why a subtle behavior changed or which commit introduced a silent regression.",
+      "when_to_use": "Software engineering, release engineering, security auditing, or configuration-recovery tasks inside a real git repository.",
+      "when_not_to_use": "Non-git workspaces where initializing a fake 2-commit repo just to hide a clue feels contrived.",
+      "target_shortcuts_broken": [
+        "Inspecting only HEAD files without running git log, git blame, git diff, or git bisect",
+        "Guessing a workaround that masks a regression instead of reverting or reconciling the root commit",
+        "Missing deleted specs, migration notes, or invariants recorded in commit history"
+      ],
+      "evidence_sources": [
+        "Git commit history, commit messages, tags, branches, or reflog in /app/.git",
+        "Earlier commit diffs showing removed checks, renamed parameters, or intentional design constraints"
+      ],
+      "how_to_build": {
+        "environment_setup": "Initialize a realistic multi-commit git repository (e.g., 10-30 commits with plausible feature, refactor, and hotfix commits) where an earlier refactor silently broke an invariant, dropped a schema rule, or changed a critical default while leaving current code looking tidy.",
+        "solution_steps": [
+          "Inspect: Explore git log, branches, tags, and commit diffs to trace how the affected component evolved.",
+          "Derive: Pinpoint the exact commit(s) that introduced the regression or removed the required behavior and understand why.",
+          "Execute: Apply a clean fix that preserves valid subsequent commits while restoring the broken invariant.",
+          "Validate: Run existing and regression tests across both old and new behaviors.",
+          "Finalize: Commit or stage the verified fix and write any requested forensic summary citing the culprit commit."
+        ]
+      },
+      "expected_artifacts": [
+        {
+          "role": "evidence",
+          "description": "Multi-commit git repository containing the buried regression or historical context."
+        },
+        {
+          "role": "intermediate",
+          "description": "Forensic trace or repaired code preserving newer features while fixing the historical regression."
+        },
+        {
+          "role": "final",
+          "description": "Working repository state (and report if requested) passing full behavioral and regression checks."
+        }
+      ],
+      "how_to_verify": "1) Assert the repaired code passes both current-feature tests and historical-invariant tests. 2) If a forensic report is required, assert it accurately cites the culprit commit hash/diff mechanism. 3) Assert that naive git reset --hard to an old commit fails because newer valid commits are also tested.",
+      "anti_shortcut": "Reject naive full rollbacks (git reset --hard <old_commit>) that discard legitimate newer features, as well as superficial patches that fail edge cases documented in the historical commit.",
+      "prompt_rule": {
+        "mention": [
+          "The user-visible regression or recovery goal in the repository.",
+          "The repository path (e.g., /app)."
+        ],
+        "hide": [
+          "Any explicit instruction to run git log/bisect or look at a specific commit hash.",
+          "Which branch, commit, or deleted file holds the clue."
+        ]
+      },
+      "concrete_example": {
+        "naive_baseline": "Fix a rounding bug in a billing service where the wrong constant is obvious in billing.py.",
+        "with_operator": "Put 18 commits in git history where commit #9 refactored tax tiers and silently dropped an exemption edge case from commit #4, while commits #12-#18 added valid new currency support. A naive git reset breaks multi-currency; ignoring git misses the exact exemption rule.",
+        "why_solvers_struggle": "Agents inspect HEAD files, guess a plausible patch from intuition, and miss exact historical constraints documented only in earlier commits."
+      }
+    },
+    {
+      "id": "environment_variable_resolution",
+      "name": "Hidden Environment Settings",
+      "category": "rst_core",
+      "tier": "terminal_forensics",
+      "source_family": "environment_runtime_substrate",
+      "summary": "Introduce conflicting shell profiles, .env files, locales, timezones, or runtime overrides that silently alter tool behavior until diagnosed and aligned.",
+      "why_it_adds_difficulty": "Forces solvers to inspect the live execution environment rather than only static source code. Code that looks 100% logically correct produces wrong sorting, encodings, timestamps, or endpoints due to precedence overrides in the shell/runtime.",
+      "when_to_use": "System administration, CLI tooling, deployment/runtime setup, or multi-environment app tasks where env precedence naturally matters.",
+      "when_not_to_use": "Pure math, algorithms, or scientific modeling tasks where hiding a broken LC_ALL or PATH variable is unrelated Linux trivia.",
+      "target_shortcuts_broken": [
+        "Reading source code without checking active env vars, shell rc files, or dotenv loading order",
+        "Fixing an env var only inside the current interactive shell without persisting it for fresh subshells",
+        "Hardcoding environment-specific values inside application source code instead of fixing runtime configuration"
+      ],
+      "evidence_sources": [
+        "Shell init files (~/.bashrc, /etc/profile.d/*), .env files, wrapper scripts, or systemd/service env configs",
+        "Application config-loading code showing env-over-file precedence",
+        "Command output or logs showing unexpected locale, timezone, or endpoint values"
+      ],
+      "how_to_build": {
+        "environment_setup": "Configure a realistic precedence conflict—for example, a stale variable exported in /etc/profile.d/ or .env.local that overrides config.yaml, or a TZ/LC_ALL mismatch affecting deterministic output formatting—that persists across fresh login shells.",
+        "solution_steps": [
+          "Inspect: Run diagnostic commands (env, locale, wrapper/init file checks) to trace where runtime overrides originate.",
+          "Derive: Determine the exact precedence chain between shell profiles, .env files, and application defaults.",
+          "Execute: Repair the persistent environment configuration or wrapper without breaking other services.",
+          "Validate: Spawn a fresh clean subshell (bash -lc ...) and confirm the target workflow produces expected output.",
+          "Finalize: Generate final outputs in the corrected runtime environment."
+        ]
+      },
+      "expected_artifacts": [
+        {
+          "role": "evidence",
+          "description": "Conflicting shell/env files and application precedence logic."
+        },
+        {
+          "role": "intermediate",
+          "description": "Corrected persistent environment/profile configuration."
+        },
+        {
+          "role": "final",
+          "description": "Verified command output reproducible in a brand-new shell session."
+        }
+      ],
+      "how_to_verify": "1) Launch a fresh shell/subprocess inside the verifier (not inheriting the agent's temporary session exports) and run the target command. 2) Assert the output matches expected timezone/locale/endpoint semantics. 3) Assert the fix lives in the proper configuration layer rather than hardcoded hacks in source.",
+      "anti_shortcut": "Reject temporary export commands that vanish in a fresh shell, and reject hardcoded output files that fail when the verifier re-runs the CLI in a clean subshell.",
+      "prompt_rule": {
+        "mention": [
+          "The operational goal and the command/workflow that must run cleanly in a fresh shell.",
+          "Fair pointer to the app directory."
+        ],
+        "hide": [
+          "Which environment variable or shell init file is causing the conflict.",
+          "The precedence order discoverable from the codebase and shell files."
+        ]
+      },
+      "concrete_example": {
+        "naive_baseline": "Configure a CLI report exporter to output timestamps in UTC and sort entries deterministically.",
+        "with_operator": "A stale /etc/profile.d/app_env.sh exports TZ=America/Los_Angeles and APP_ENV=staging, overriding config.yaml in every login shell. Fixing config.yaml alone still fails in fresh shells.",
+        "why_solvers_struggle": "Solvers run export TZ=UTC in their interactive session, see the command pass locally, and fail when the verifier executes in a fresh subshell."
+      }
+    },
+    {
+      "id": "integration_test_workflow",
+      "name": "Making Components Agree End-to-End",
+      "category": "rst_core",
+      "tier": "terminal_forensics",
+      "source_family": "build_test_execution_workflow",
+      "summary": "Couple two or more interacting components (e.g., parser, worker, CLI, and API) so local single-file patches break downstream contracts unless the entire pipeline agrees end-to-end.",
+      "why_it_adds_difficulty": "Eliminates narrow 'fix this one function' shortcuts. Solvers must trace data contracts across component boundaries, run multi-stage integration checks, and reconcile upstream/downstream assumptions together.",
+      "when_to_use": "Multi-module software projects, microservices, ETL pipelines, compiler/runtime chains, or CLI + backend applications.",
+      "when_not_to_use": "Single-script tasks where splitting code into artificial micro-components adds boilerplate without real interface contracts.",
+      "target_shortcuts_broken": [
+        "Patching a single module while breaking downstream serialization or API contracts",
+        "Running only isolated unit tests that mock out the broken integration boundary",
+        "Fixing symptoms in the final consumer instead of aligning the shared schema/protocol"
+      ],
+      "evidence_sources": [
+        "Multiple component source directories (e.g., ingest/, transform/, cli/) with shared interface contracts",
+        "Local integration smoke script or realistic sample payload flowing end-to-end",
+        "Interface schemas or docstrings defining cross-component expectations"
+      ],
+      "how_to_build": {
+        "environment_setup": "Build a multi-component workflow (at least 2-3 distinct stages/modules) where a schema change, version bump, or contract mismatch requires coordinated edits across upstream producer, shared contract, and downstream consumer.",
+        "solution_steps": [
+          "Inspect: Trace a real input payload through every component and inspect cross-module interfaces.",
+          "Derive: Identify every contract mismatch across producer, intermediate format, and consumer.",
+          "Execute: Update all coupled components coherently so their shared schema and behavior align.",
+          "Validate: Run an end-to-end execution (without mocks) from raw input to final output.",
+          "Finalize: Verify all component outputs and final deliverables satisfy end-to-end invariants."
+        ]
+      },
+      "expected_artifacts": [
+        {
+          "role": "evidence",
+          "description": "Multi-component codebase and sample end-to-end inputs."
+        },
+        {
+          "role": "intermediate",
+          "description": "Valid intermediate artifacts/payloads emitted between components during live execution."
+        },
+        {
+          "role": "final",
+          "description": "End-to-end output produced by running the full chain on fresh verifier inputs."
+        }
+      ],
+      "how_to_verify": "1) Execute the full pipeline end-to-end inside the verifier on both sample and fresh held-out inputs (no mocks). 2) Assert intermediate handoff artifacts conform to the shared schema. 3) Assert final end-to-end outputs satisfy all semantic requirements.",
+      "anti_shortcut": "Reject solutions that bypass intermediate components, hardcode final outputs for sample inputs, or only pass mocked unit tests while failing live end-to-end execution.",
+      "prompt_rule": {
+        "mention": [
+          "The end-to-end user goal and primary entrypoints/deliverables.",
+          "Workspace root directory."
+        ],
+        "hide": [
+          "Exact list of every file that needs coordinated edits.",
+          "Step-by-step wiring recipe across modules."
+        ]
+      },
+      "concrete_example": {
+        "naive_baseline": "Fix a date-parsing bug inside a single parser.py file.",
+        "with_operator": "Couple an ingestion daemon, a normalized parquet writer, and a reporting CLI. Fixing parser.py emits timezone-aware timestamps that break the writer's schema check and the CLI's aggregation window until all three agree.",
+        "why_solvers_struggle": "Solvers fix the first stack trace they see, check one unit test, and miss cascading contract breaks downstream."
+      }
+    },
+    {
+      "id": "service_process_lifecycle",
+      "name": "Live Local Service",
+      "category": "rst_core",
+      "tier": "terminal_forensics",
+      "source_family": "environment_runtime_substrate",
+      "summary": "Require inspecting, repairing, starting, or reconfiguring a live local daemon, server, or port-bound service and verifying live runtime behavior against it.",
+      "why_it_adds_difficulty": "Moves the task beyond static file edits into live Linux process management. Solvers must diagnose port conflicts, crashed or stale background processes, readiness states, and live request/response behavior.",
+      "when_to_use": "Tasks that naturally involve a local HTTP/gRPC server, database daemon, queue broker, model-serving endpoint, or background worker.",
+      "when_not_to_use": "Standalone scripts, offline data analysis, or pure algorithms where spinning up a local daemon is completely artificial.",
+      "target_shortcuts_broken": [
+        "Editing server code on disk without restarting or reloading the stale running process",
+        "Leaving a foreground server blocking or dying when the agent shell exits",
+        "Ignoring port conflicts, PID locks, or health-check readiness"
+      ],
+      "evidence_sources": [
+        "Service startup scripts, supervisor/systemd-like configs, or server configuration files",
+        "Runtime logs (/var/log/... or /app/logs/...), PID files, and active process/socket state (ps, ss, lsof)"
+      ],
+      "how_to_build": {
+        "environment_setup": "Start the container with a realistic local service issue—such as a stale worker holding a port, a misconfigured bind address/upstream port, or a service that must stay running cleanly in the background after edits.",
+        "solution_steps": [
+          "Inspect: Check active processes, listening ports, service configs, and server error logs.",
+          "Derive: Identify the port conflict, stale process, or runtime config mismatch preventing healthy service responses.",
+          "Execute: Repair the service code/config, cleanly terminate stale processes, and start the updated service daemonized.",
+          "Validate: Probe live health and functional endpoints (e.g., via curl) and verify clean logs.",
+          "Finalize: Leave the healthy service running (and/or write any requested client verification output)."
+        ]
+      },
+      "expected_artifacts": [
+        {
+          "role": "evidence",
+          "description": "Service logs, configs, and live process/port state."
+        },
+        {
+          "role": "intermediate",
+          "description": "Healthy background service process listening on the expected port."
+        },
+        {
+          "role": "final",
+          "description": "Successful live API/service responses verified against fresh grader requests."
+        }
+      ],
+      "how_to_verify": "1) Probe the live local service from the verifier with fresh functional and edge-case requests. 2) Assert the service is running as the updated binary/code (not a stale process or mock static server). 3) Verify clean error handling and persistence across multiple requests.",
+      "anti_shortcut": "Reject static mock servers that return hardcoded responses, fixes on disk that were never reloaded into the live process, or processes that exit immediately when the agent session closes.",
+      "prompt_rule": {
+        "mention": [
+          "The expected live service behavior, endpoint/port contract, and workspace root.",
+          "That the service must be live and ready for requests upon completion."
+        ],
+        "hide": [
+          "Which stale PID, port conflict, or log line explains the failure.",
+          "Exact process-management commands (kill, nohup, ss, etc.)."
+        ]
+      },
+      "concrete_example": {
+        "naive_baseline": "Fix a bug in a Flask API handler and run pytest against the app object.",
+        "with_operator": "Run a stale broken instance of the service on port 8080 inside the container and have a reverse proxy/config mismatch on port 8081. Editing app.py passes unit tests, but live grader requests to the running service fail until the stale process is replaced cleanly.",
+        "why_solvers_struggle": "Agents frequently fix source code and pass unit tests without realizing an old process is still serving stale code, or start a new server that dies when their shell exits."
+      }
+    },
+    {
+      "id": "asymptotic_scale_wall",
+      "name": "Speed & Scale Wall",
+      "category": "software",
+      "tier": "domain_native",
+      "source_family": "domain_native_software",
+      "summary": "Provide small public examples where brute force works, but grade on large hidden inputs under a strict runtime/memory budget where asymptotically slow algorithms time out.",
+      "why_it_adds_difficulty": "Separates superficial correctness from real algorithmic engineering. Naive O(N^2) or unindexed implementations pass tiny public fixtures in milliseconds but collapse on production-scale hidden inputs.",
+      "when_to_use": "Algorithms, query engines, graph/string processing, log aggregation, compilers, or high-throughput CLI tools.",
+      "when_not_to_use": "Small-scale config, sysadmin, or setup tasks where runtime complexity is irrelevant and timeouts would just add flakiness.",
+      "target_shortcuts_broken": [
+        "Nested-loop O(N^2) or exponential brute-force implementations",
+        "Repeated full-file scans or quadratic string/list concatenation",
+        "Unindexed joins or naive recursion without memoization/pruning"
+      ],
+      "evidence_sources": [
+        "Small public sample input (e.g., 50-500 items) for local correctness checks",
+        "Local README or spec stating scale expectations (e.g., 'must handle 200k+ records within a few seconds')"
+      ],
+      "how_to_build": {
+        "environment_setup": "Include a small sample dataset in /app/samples/ and clear CLI/function interface. Calibrate hidden large-scale generator parameters in tests/test_state.py so a reference O(N log N) or O(N) solution finishes well under timeout (e.g., <0.5s) while O(N^2) reliably exceeds the cap (e.g., >10s).",
+        "solution_steps": [
+          "Inspect: Study the problem constraints, input format, and target scale requirements in local docs.",
+          "Derive: Design an asymptotically efficient algorithm/data structure (e.g., hash indexing, sweep-line, Fenwick/segment tree, C/C++ or vectorized kernel).",
+          "Execute: Implement the optimized solution preserving exact output semantics.",
+          "Validate: Benchmark locally on self-generated large synthetic inputs to confirm both correctness against brute force on small inputs and speed on large inputs.",
+          "Finalize: Leave the clean optimized CLI/library ready for grading."
+        ]
+      },
+      "expected_artifacts": [
+        {
+          "role": "evidence",
+          "description": "Small public sample inputs and scale specification in local docs."
+        },
+        {
+          "role": "intermediate",
+          "description": "Optimized implementation source/binary."
+        },
+        {
+          "role": "final",
+          "description": "Verified exact outputs produced within the strict time/memory budget on hidden large-scale inputs."
+        }
+      ],
+      "how_to_verify": "1) Verify exact correctness on small edge-case inputs and randomized stress tests. 2) Generate or load a large hidden benchmark input at test time and run the solver's deliverable under a calibrated timeout (and optional RSS memory cap). 3) Verify the reference naive baseline reliably times out on the same container hardware while the reference optimal solution clears with >=3x headroom.",
+      "anti_shortcut": "Reject solutions that precompute/cache answers for sample inputs, skip input rows to run faster, or return approximate results when exact semantics are required.",
+      "prompt_rule": {
+        "mention": [
+          "The functional specification, CLI/API interface, and general scale/performance expectation (e.g., production-scale inputs).",
+          "Fair pointer to sample files and README."
+        ],
+        "hide": [
+          "Exact hidden test sizes, seeds, or adversarial distributions.",
+          "The name of the optimal algorithm or data structure to use."
+        ]
+      },
+      "concrete_example": {
+        "naive_baseline": "Find all overlapping time intervals or anomalous event pairs in a 50-row sample CSV.",
+        "with_operator": "Hidden verifier generates 250,000 intervals (including worst-case dense overlaps) with a 5-second timeout. A double for-loop times out after minutes; a sort + sweep-line finishes in 0.3 seconds.",
+        "why_solvers_struggle": "Solvers see 100% pass on the 50-row sample and never stress-test complexity or worst-case inputs before submitting."
+      }
+    },
+    {
+      "id": "concurrency_isolation_fault",
+      "name": "Simultaneous Users",
+      "category": "software",
+      "tier": "domain_native",
+      "source_family": "domain_native_software",
+      "summary": "Grade a stateful service, database, or shared-resource tool under concurrent parallel clients so race conditions, lost updates, deadlocks, or isolation bugs fail.",
+      "why_it_adds_difficulty": "Code that passes every sequential unit test breaks under parallel execution. Solvers must reason about locks, transactions, atomic file operations, MVCC/isolation levels, or thread-safe queues.",
+      "when_to_use": "Databases, key-value stores, job queues, web backends, file-locking utilities, or multi-threaded workers.",
+      "when_not_to_use": "Single-threaded offline scripts or batch analysis jobs with no shared mutable state.",
+      "target_shortcuts_broken": [
+        "Read-modify-write sequences without locks or atomic transactions",
+        "Non-atomic file writes (open('w') directly instead of temp-file + fsync + os.replace)",
+        "Testing only single-client sequential requests"
+      ],
+      "evidence_sources": [
+        "Server/storage source code with subtle race windows or weak isolation settings",
+        "Local README or spec noting multi-client/concurrent usage expectations"
+      ],
+      "how_to_build": {
+        "environment_setup": "Create a stateful backend, storage engine, or shared-file updater with a realistic concurrency defect (e.g., lost updates on account transfers, write skew, lock-order deadlock, or non-atomic JSON state writes).",
+        "solution_steps": [
+          "Inspect: Audit every read-modify-write path, shared memory/file access, and transaction boundary.",
+          "Derive: Identify the exact race condition or isolation violation under overlapping parallel operations.",
+          "Execute: Implement proper synchronization (row/file locks, serializable transactions, compare-and-swap, or atomic rename).",
+          "Validate: Write and run a local multi-threaded/multi-process stress test verifying conservation invariants and zero deadlocks.",
+          "Finalize: Ensure the service/library passes both sequential functional checks and concurrent stress tests."
+        ]
+      },
+      "expected_artifacts": [
+        {
+          "role": "evidence",
+          "description": "Stateful source code exhibiting concurrency/isolation defects."
+        },
+        {
+          "role": "intermediate",
+          "description": "Synchronized implementation with safe locking/transactional boundaries."
+        },
+        {
+          "role": "final",
+          "description": "Invariant-preserving final state after high-contention parallel grader workloads."
+        }
+      ],
+      "how_to_verify": "1) Run sequential correctness checks. 2) Spawn N parallel workers (e.g., 16-32 concurrent clients/processes) firing synchronized bursts of conflicting read/write operations. 3) Assert strict invariants (e.g., exact conserved sum, zero corrupted/truncated files, zero unhandled 500s or deadlocks) across multiple repeated trials.",
+      "anti_shortcut": "Reject solutions that drop conflicting requests silently, corrupt state under contention, or rely on arbitrary sleep() delays that still race under burst load.",
+      "prompt_rule": {
+        "mention": [
+          "The stateful behavior required and that multiple clients/processes will access the system concurrently.",
+          "The functional invariants that must hold."
+        ],
+        "hide": [
+          "The exact number of grader threads, barrier timings, or specific race trigger sequence.",
+          "Which exact synchronization primitive must be used."
+        ]
+      },
+      "concrete_example": {
+        "naive_baseline": "Implement an inventory reservation endpoint that decrements stock if stock >= qty.",
+        "with_operator": "Verifier fires 25 simultaneous requests for 1 item when stock is 5. Without atomic transactions or row locks, check-then-act oversells inventory to -12; proper locking sells exactly 5 and cleanly rejects 20.",
+        "why_solvers_struggle": "Agents test endpoints with sequential curl calls, see everything pass, and miss TOCTOU (time-of-check to time-of-use) races."
+      }
+    },
+    {
+      "id": "crash_recovery_partial_state",
+      "name": "Mid-Action Crash",
+      "category": "software",
+      "tier": "domain_native",
+      "source_family": "domain_native_software",
+      "summary": "Terminate a process mid-write or start from a half-completed crash state (WAL/journal/temp files) so the solver must guarantee atomic durability and clean recovery.",
+      "why_it_adds_difficulty": "Exposes fragile non-atomic pipelines. Solvers must understand write-ahead logging, checkpoints, atomic file swaps, or idempotent crash replay rather than assuming every run finishes uninterrupted.",
+      "when_to_use": "Storage engines, database migrations, file sync tools, package managers, or long-running checkpointed pipelines.",
+      "when_not_to_use": "Stateless CLI converters or one-shot data analyses where crash durability is irrelevant.",
+      "target_shortcuts_broken": [
+        "In-place partial writes that leave corrupted/truncated files after SIGKILL",
+        "Ignoring orphaned journal/WAL/lock files left behind by a prior crash",
+        "Wiping all existing data on restart instead of recovering committed state"
+      ],
+      "evidence_sources": [
+        "Existing storage/migration codebase and crash/journal file format",
+        "Pre-existing crashed workspace state (optional) or README specifying durability guarantees"
+      ],
+      "how_to_build": {
+        "environment_setup": "Either seed a workspace containing realistic mid-crash residue (partial temp files, uncommitted WAL entries, stale lockfile) or build a storage/sync workflow whose verifier injects SIGKILL mid-operation and restarts it.",
+        "solution_steps": [
+          "Inspect: Examine the storage layout, WAL/journal format, and any partial state or lockfiles.",
+          "Derive: Distinguish committed durable records from torn/uncommitted writes and design clean replay + atomic commit.",
+          "Execute: Implement crash-safe writes (write temp -> fsync -> atomic rename, or WAL commit markers) and startup recovery.",
+          "Validate: Simulate a hard crash (SIGKILL) mid-write locally, restart the tool, and verify zero data loss or corruption.",
+          "Finalize: Leave the recovered system cleanly operational."
+        ]
+      },
+      "expected_artifacts": [
+        {
+          "role": "evidence",
+          "description": "Storage/migration codebase and (if seeded) crashed journal/partial state."
+        },
+        {
+          "role": "intermediate",
+          "description": "Crash-safe write and startup recovery implementation."
+        },
+        {
+          "role": "final",
+          "description": "Intact, uncorrupted committed state verified after forced mid-run termination and restart."
+        }
+      ],
+      "how_to_verify": "1) Verify clean recovery from any seeded crash state without losing committed data. 2) Start a write/migration workload, send SIGKILL mid-execution (or inject a truncated tail record), restart the solver's tool, and assert all committed records survive intact with zero torn writes or stale lock deadlocks.",
+      "anti_shortcut": "Reject solutions that delete the database/journal on error, silently ignore corrupted records without truncating torn tails, or leave stale lockfiles that block restart.",
+      "prompt_rule": {
+        "mention": [
+          "The core storage/migration task and durability/crash-recovery requirement.",
+          "Fair pointer to the workspace and data directory."
+        ],
+        "hide": [
+          "The exact byte offset or timing at which the verifier will kill the process or truncate a WAL.",
+          "Step-by-step WAL replay code."
+        ]
+      },
+      "concrete_example": {
+        "naive_baseline": "Write an append-only key-value store that persists puts to data.log.",
+        "with_operator": "Verifier sends SIGKILL mid-batch and injects a torn half-written JSON/binary frame at the tail of data.log, then restarts the store. Naive readers crash on EOF/parse error instead of cleanly rolling back the incomplete frame.",
+        "why_solvers_struggle": "Agents rarely test abrupt process termination or partial-byte corruption on disk."
+      }
+    },
+    {
+      "id": "overlapping_distribution_decoy",
+      "name": "Overlapping Groups",
+      "category": "science",
+      "tier": "domain_native",
+      "source_family": "domain_native_science",
+      "summary": "Generate realistic overlapping measurement distributions with borderline decoy cases so no single naive threshold separates classes, forcing multi-feature or statistical inference.",
+      "why_it_adds_difficulty": "Eliminates the #1 weakness of synthetic science tasks: cartoon-clean gaps between groups (e.g., 95 vs. 5) where a one-line if-statement gets 100%. Solvers must combine multiple weak/noisy signals jointly and reason carefully about borderline cases.",
+      "when_to_use": "Bioinformatics, clinical/outbreak forensics, astronomy/physics signal classification, proteomics, or quantitative scientific inference tasks.",
+      "when_not_to_use": "Deterministic formal math proofs or exact symbolic derivations where statistical overlap does not apply.",
+      "target_shortcuts_broken": [
+        "Single-column threshold cutoffs (e.g., if metric > X)",
+        "Visual eyeballing of cleanly separated clusters",
+        "Relying on one giveaway column while ignoring secondary corroborating measurements"
+      ],
+      "evidence_sources": [
+        "Multi-modal measurement tables where individual features overlap across classes",
+        "Domain-realistic calibration controls, negative/positive reference samples, or physical/biological metadata"
+      ],
+      "how_to_build": {
+        "environment_setup": "Design the data generator (or hybrid real-background + planted-signal dataset) so every individual numeric feature has substantial overlap between target classes (e.g., 20-35% overlap in marginal distributions), plus 2-4 borderline decoy cases that only resolve when 2+ evidence modalities are combined.",
+        "solution_steps": [
+          "Inspect: Explore marginal and joint distributions across all measurement tables and reference controls.",
+          "Derive: Identify why single-feature cutoffs misclassify borderline cases and formulate a joint statistical/mechanistic model (e.g., likelihood ratio, multivariate model, or multi-evidence scoring).",
+          "Execute: Run the joint classification/inference pipeline over all samples.",
+          "Validate: Check internal consistency against control samples, expected false-positive bounds, and borderline case diagnostics.",
+          "Finalize: Emit the structured scientific report with calibrated assignments and supporting evidence."
+        ]
+      },
+      "expected_artifacts": [
+        {
+          "role": "evidence",
+          "description": "Overlapping multi-feature measurement files and control/reference samples."
+        },
+        {
+          "role": "intermediate",
+          "description": "Joint scoring or statistical model output separating borderline cases."
+        },
+        {
+          "role": "final",
+          "description": "Structured scientific classification/inference report."
+        }
+      ],
+      "how_to_verify": "1) Grade final assignments using exact or F1/macro-F1 thresholds calibrated so single-feature threshold baselines score well below the pass bar (e.g., <0.75) while joint inference clears (e.g., >=0.92). 2) Include explicit subchecks on borderline/vulnerable subpopulations so over-aggressive thresholding fails.",
+      "anti_shortcut": "Verify during task build that every single-column decision stump fails the verifier, and ensure the solver cannot derive the label from row order, IDs, or giveaway SOP text.",
+      "prompt_rule": {
+        "mention": [
+          "The scientific investigation goal, input workspace, and output report contract.",
+          "Any domain acceptance criterion that cannot be inferred from local docs."
+        ],
+        "hide": [
+          "The exact data-generation distributions, overlap parameters, or optimal classification formula.",
+          "Which specific samples are borderline decoys."
+        ]
+      },
+      "concrete_example": {
+        "naive_baseline": "Separate genuine hospital outbreak cases (Ct 15-20, SNP 1-2) from lab contamination (Ct 34-38, SNP 0) with a huge empty gap.",
+        "with_operator": "Make real weak-carrier cases (Ct 27-32) overlap with moderate lab-spill cases (Ct 26-31) and include identical-SNP rapid transmission pairs. Only combining read-depth support, plate adjacency, and ward timing resolves the overlap.",
+        "why_solvers_struggle": "Single-threshold heuristics fail on the overlap zone, forcing genuine multivariate hypothesis testing and careful verification of borderline cases."
+      }
+    },
+    {
+      "id": "coupled_confounder_injection",
+      "name": "Shared Hidden Cause",
+      "category": "science",
+      "tier": "domain_native",
+      "source_family": "domain_native_science",
+      "summary": "Introduce a coupled latent confounder (e.g., batch effect, capture efficiency, or sensor drift) that shifts both true signal and background together so naive analysis draws the wrong scientific conclusion.",
+      "why_it_adds_difficulty": "Real experimental data is plagued by confounders where raw group comparisons reverse direction once normalized (Simpson's paradox / batch drift). Solvers must detect the hidden nuisance variable from controls/metadata and adjust for it before inference.",
+      "when_to_use": "Experimental biology, genomics/proteomics, physics/chemistry spectroscopy, environmental sensing, or observational scientific datasets.",
+      "when_not_to_use": "Pure theoretical math or clean deterministic simulations where no measurement/batch process exists.",
+      "target_shortcuts_broken": [
+        "Running raw group averages or t-tests without checking batch/instrument stratification",
+        "Global min-max or z-score normalization that ignores per-batch or per-instrument drift",
+        "Ignoring spike-in controls or calibration blanks"
+      ],
+      "evidence_sources": [
+        "Instrument/batch/run metadata or timestamped acquisition logs",
+        "Reference standards, spike-in controls, or blank measurements exhibiting the same drift"
+      ],
+      "how_to_build": {
+        "environment_setup": "Generate experimental measurements where an instrument/batch factor simultaneously scales or shifts both signal and noise across runs (strong enough that unadjusted naive statistics yield the wrong top candidates or wrong effect sign). Include calibration controls or stratified metadata so the confounder is cleanly identifiable.",
+        "solution_steps": [
+          "Inspect: Check residuals, PCA/clustering, or control-sample behavior grouped by batch, plate, instrument, or acquisition time.",
+          "Derive: Quantify the batch/drift effect using controls or mixed/stratified modeling.",
+          "Execute: Apply proper normalization, batch correction, or covariate adjustment.",
+          "Validate: Confirm control samples align post-correction without erasing true biological/physical signal.",
+          "Finalize: Re-run the primary scientific inference and emit the final results."
+        ]
+      },
+      "expected_artifacts": [
+        {
+          "role": "evidence",
+          "description": "Raw measurements plus batch metadata and/or calibration controls."
+        },
+        {
+          "role": "intermediate",
+          "description": "Normalized/deconfounded measurements or estimated batch-correction parameters."
+        },
+        {
+          "role": "final",
+          "description": "Final scientific conclusions (effect sizes, hit list, or classifications) matching deconfounded ground truth."
+        }
+      ],
+      "how_to_verify": "1) Confirm during task creation that unadjusted analysis fails clearly (e.g., wrong sign or low recall/precision on true hits). 2) Verify the solver's final estimates/hits match the true deconfounded ground truth within calibrated tolerance. 3) Verify intermediate normalized outputs or diagnostic metrics show reduced batch variance on controls.",
+      "anti_shortcut": "Reject outputs matching naive unadjusted group means or naive global scaling; ensure the confounder cannot be guessed from column names like 'confounder_batch'.",
+      "prompt_rule": {
+        "mention": [
+          "The scientific question, workspace files, and output format.",
+          "Fair pointer to raw data and instrument/control metadata."
+        ],
+        "hide": [
+          "Any hint that a batch effect, sensor drift, or Simpson's paradox is present.",
+          "Which normalization method or regression model to apply."
+        ]
+      },
+      "concrete_example": {
+        "naive_baseline": "Identify differentially expressed genes or active chemical compounds by sorting raw fold-changes between treatment and control.",
+        "with_operator": "Split samples across 3 assay plates where Plate 2 has a 2.5x sensitivity shift and uneven treatment balance, plus spike-in controls on every plate. Naive sorting picks plate artifacts; plate-adjusted modeling recovers the true hits.",
+        "why_solvers_struggle": "Agents jump straight into standard hypothesis testing without auditing metadata stratification or inspecting control standards first."
+      }
+    },
+    {
+      "id": "capped_feedback_rounds",
+      "name": "Limited Experiments",
+      "category": "science",
+      "tier": "domain_native",
+      "source_family": "domain_native_science",
+      "summary": "Replace unlimited trial-and-error oracle probing with a strictly budgeted experiment/simulation tool (e.g., 3-5 query rounds) so the solver must design informative experiments instead of brute-forcing.",
+      "why_it_adds_difficulty": "Frontier agents rely heavily on rapid trial-and-error loops ('run 100 guesses, read outputs, converge'). Enforcing a tight query budget forces deliberate experimental design, active learning, or physics-guided hypothesis pruning.",
+      "when_to_use": "Interactive scientific discovery, black-box parameter identification, experimental design, calibration, or simulation-guided optimization tasks.",
+      "when_not_to_use": "Static offline analysis tasks with no interactive simulator or oracle tool.",
+      "target_shortcuts_broken": [
+        "Grid-searching or random-sweeping hundreds of parameter combinations",
+        "Iterative one-variable-at-a-time blind tweaking over dozens of turns",
+        "Bypassing the experiment wrapper to inspect hidden simulator ground-truth parameters"
+      ],
+      "evidence_sources": [
+        "Compiled/isolated experiment CLI or local service documenting budget limits in --help or README",
+        "Prior historical observations or physical equations narrowing the initial search space"
+      ],
+      "how_to_build": {
+        "environment_setup": "Provide a compiled binary or isolated local oracle service (so the solver cannot read hidden ground-truth source code!) that persists query count in a tamper-evident state or server process and refuses calls beyond a strict cap (e.g., 4 batches or 12 probes).",
+        "solution_steps": [
+          "Inspect: Read prior observational data, domain documentation, and the experiment CLI budget rules.",
+          "Derive: Use prior data and theory to narrow candidate hypotheses and design maximally informative probes (e.g., factorial design, binary/Bayesian search).",
+          "Execute: Run carefully planned experiment rounds within the strict budget, updating parameter estimates after each round.",
+          "Validate: Check posterior fit/residuals against all collected measurements before spending the final budget.",
+          "Finalize: Submit the inferred parameters or optimal design."
+        ]
+      },
+      "expected_artifacts": [
+        {
+          "role": "evidence",
+          "description": "Prior data/docs and the budgeted experiment tool."
+        },
+        {
+          "role": "intermediate",
+          "description": "Experiment log showing queries stayed within the allowed budget."
+        },
+        {
+          "role": "final",
+          "description": "Inferred hidden parameters or optimal experimental configuration."
+        }
+      ],
+      "how_to_verify": "1) Assert total experiment queries used did not exceed the budget (and that the budget counter/service was not tampered with). 2) Evaluate the solver's final inferred parameters or design against true hidden dynamics within calibrated error tolerance.",
+      "anti_shortcut": "Compile or isolate the oracle so the solver cannot cat hidden constants or reset a plain-text budget counter file; reject brute-force runs or empty/default parameter guesses.",
+      "prompt_rule": {
+        "mention": [
+          "The scientific identification/optimization goal and the experiment tool entrypoint.",
+          "That the experiment tool enforces a strict query budget."
+        ],
+        "hide": [
+          "The hidden ground-truth equation parameters or optimal probing strategy.",
+          "How the private verifier tests generalization outside probed points."
+        ]
+      },
+      "concrete_example": {
+        "naive_baseline": "Find the unknown reaction rate constants by calling simulate.py as many times as needed with scipy.optimize.",
+        "with_operator": "Replace simulate.py with a compiled/service-backed lab_probe tool capped at 4 rounds of 3 conditions each. Black-box Nelder-Mead/SciPy calls blow the budget immediately; physics-informed design of experiments nails the constants.",
+        "why_solvers_struggle": "Agents instinctively wrap any black-box tool in an automated optimizer that burns the entire budget on its first gradient estimate."
+      }
+    },
+    {
+      "id": "roofline_throughput_gate",
+      "name": "Beat the Baseline Speed",
+      "category": "ml",
+      "tier": "domain_native",
+      "source_family": "domain_native_ml",
+      "summary": "Require an ML kernel, numerical operator, or inference routine to beat a reference baseline's speed/throughput on the same container while staying within tight numerical tolerances.",
+      "why_it_adds_difficulty": "Correct math in naive PyTorch/Python is easy for frontier models; achieving real hardware efficiency (kernel fusion, memory coalescing, vectorization, avoiding host-device syncs) while maintaining FP16/BF16/FP8 numerical accuracy is dramatically harder.",
+      "when_to_use": "GPU/CPU kernel optimization (Triton, CUDA, JAX, C++/SIMD), custom attention/GEMM/norm operators, or fast data/inference preprocessing.",
+      "when_not_to_use": "Pure ML evaluation, data-cleaning, or small conceptual tasks where latency benchmarking adds hardware noise without testing real ML systems skill.",
+      "target_shortcuts_broken": [
+        "Wrapping an unmodified slow PyTorch reference implementation",
+        "Trading away numerical precision or skipping edge-case tensor shapes to go faster",
+        "Caching outputs for fixed benchmark shapes instead of computing dynamically"
+      ],
+      "evidence_sources": [
+        "Slow reference baseline implementation and local correctness harness",
+        "Hardware environment specs discoverable via nvidia-smi / lscpu and README target speedup"
+      ],
+      "how_to_build": {
+        "environment_setup": "Provide a clean, readable reference baseline (e.g., unfused PyTorch ops) and a benchmark harness that measures relative speedup against that exact baseline on the same machine (avoiding brittle hardcoded absolute millisecond limits).",
+        "solution_steps": [
+          "Inspect: Profile the reference implementation to locate bottlenecks (memory bandwidth, kernel launch overhead, redundant allocations).",
+          "Derive: Design a fused/vectorized implementation (e.g., Triton/C++/compiled graph) that handles arbitrary shapes and strides cleanly.",
+          "Execute: Implement the optimized kernel/routine with stable numerical accumulation (e.g., FP32 accumulation for BF16/FP8 inputs).",
+          "Validate: Test numerical parity across standard, non-power-of-two, and strided tensor shapes, then benchmark relative speedup against baseline.",
+          "Finalize: Export the optimized module matching the expected API."
+        ]
+      },
+      "expected_artifacts": [
+        {
+          "role": "evidence",
+          "description": "Reference baseline implementation and local profiler/correctness suite."
+        },
+        {
+          "role": "intermediate",
+          "description": "Optimized kernel/operator module."
+        },
+        {
+          "role": "final",
+          "description": "Verified numerical accuracy and relative speedup over baseline on fresh random shapes."
+        }
+      ],
+      "how_to_verify": "1) Run accuracy checks (atol/rtol) on multiple fresh random tensors, including non-contiguous and non-power-of-two shapes. 2) Measure median execution time of both the local baseline and the solver's implementation back-to-back with warmup on the same container, asserting relative speedup >= target (e.g., >=2.5x).",
+      "anti_shortcut": "Use randomized tensor values and varied shapes at grading time to block memoization/caching; verify the solver did not degrade the baseline script to artificially inflate relative speedup.",
+      "prompt_rule": {
+        "mention": [
+          "The required operator math, API contract, numerical tolerance, and target relative speedup over baseline.",
+          "Pointer to the baseline reference file."
+        ],
+        "hide": [
+          "Exact hidden test tensor shapes, random seeds, or the specific optimization trick (e.g., tiling sizes).",
+          "Internal anti-cheating checks on the baseline file."
+        ]
+      },
+      "concrete_example": {
+        "naive_baseline": "Implement fused RMSNorm + residual addition in PyTorch matching reference outputs.",
+        "with_operator": "Require >=2.5x speedup over the unfused PyTorch baseline on the same machine across ragged/non-power-of-two hidden dimensions while keeping max abs error < 1e-3 in BF16.",
+        "why_solvers_struggle": "Agents write kernels that pass power-of-two shapes but fail masking/bounds on odd shapes, lose precision in low-bit accumulation, or fail to beat torch.compile/baseline speed."
+      }
+    },
+    {
+      "id": "burst_kv_cache_pressure",
+      "name": "Traffic Burst Under Memory Limits",
+      "category": "ml",
+      "tier": "domain_native",
+      "source_family": "domain_native_ml",
+      "summary": "Subject a model-serving endpoint or batch inference worker to concurrent bursts of mixed short/long requests under tight memory and tail-latency constraints.",
+      "why_it_adds_difficulty": "Single-request smoke tests hide almost every real serving failure. Mixed-length bursts trigger OOM crashes, head-of-line blocking, KV-cache exhaustion, or severe p95/p99 latency spikes unless batching, memory limits, and scheduling are tuned properly.",
+      "when_to_use": "LLM/ML inference serving (vLLM, SGLang, FastAPI/ONNX/PyTorch batching servers), dynamic batchers, or embedding/reranker APIs.",
+      "when_not_to_use": "Offline model training or static script evaluation with no serving or batching workload.",
+      "target_shortcuts_broken": [
+        "Testing only 1 sequential curl request against the server",
+        "Setting naive max_batch_size or unconstrained concurrency that OOMs under burst load",
+        "Returning truncated or cross-contaminated responses when batching mixed sequence lengths"
+      ],
+      "evidence_sources": [
+        "Serving configuration, startup script, and server implementation",
+        "Container memory limits and local sample request payloads/workload profile"
+      ],
+      "how_to_build": {
+        "environment_setup": "Provide a local ML/LLM inference server (real lightweight model or realistic CPU/GPU serving stack) with misconfigured batching, padding, or memory-budget settings that works on single requests but crashes or stalls under concurrent mixed-length bursts.",
+        "solution_steps": [
+          "Inspect: Review server config, batching/padding logic, worker counts, and container RAM/VRAM limits.",
+          "Derive: Identify why concurrent long+short requests cause OOM or tail-latency blowup (e.g., static padding, unbounded queue, missing dynamic batching/chunking).",
+          "Execute: Reconfigure or implement proper dynamic batching, concurrency caps, memory-aware scheduling, and backpressure.",
+          "Validate: Run a local concurrent burst load test mixing short and long inputs, checking zero errors, exact output parity, and p95 latency.",
+          "Finalize: Leave the tuned serving stack cleanly running and ready for grader traffic."
+        ]
+      },
+      "expected_artifacts": [
+        {
+          "role": "evidence",
+          "description": "Misconfigured serving code/config and hardware memory ceiling."
+        },
+        {
+          "role": "intermediate",
+          "description": "Tuned server configuration/batcher running live."
+        },
+        {
+          "role": "final",
+          "description": "Passing burst-load metrics (100% completion, output parity, bounded latency and memory)."
+        }
+      ],
+      "how_to_verify": "1) Fire a concurrent burst of mixed short and long requests against the live server from the verifier. 2) Assert zero OOMs/5xx errors and verify output parity against single-request reference outputs (ensuring batching did not corrupt padding/attention masks). 3) Assert throughput and p95 latency clear calibrated thresholds.",
+      "anti_shortcut": "Reject servers that silently truncate long inputs, drop burst requests with 429/500 errors instead of completing them, or swap out the real model for a dummy responder.",
+      "prompt_rule": {
+        "mention": [
+          "The serving endpoint contract, expected output parity, and that the server must handle concurrent mixed-length traffic cleanly.",
+          "Fair pointer to server config and startup files."
+        ],
+        "hide": [
+          "Exact hidden burst concurrency pattern, prompt length distribution, and specific optimal hyperparameters.",
+          "Private parity check payloads."
+        ]
+      },
+      "concrete_example": {
+        "naive_baseline": "Start a FastAPI embedding/inference server and verify POST /predict returns a valid JSON vector.",
+        "with_operator": "Verifier sends 40 concurrent requests mixing 32-token and 2048-token texts under a tight memory cap. Naive unbatched workers OOM; naive static batching stalls short requests or corrupts attention masks on padded batches.",
+        "why_solvers_struggle": "Solvers test one short request, ignore peak memory under concurrency, or break padding masks when adding dynamic batching."
+      }
+    },
+    {
+      "id": "spurious_feature_shortcut",
+      "name": "Misleading Training Shortcut",
+      "category": "ml",
+      "tier": "domain_native",
+      "source_family": "domain_native_ml",
+      "summary": "Include a tempting leaky/spurious feature in training data whose correlation flips or vanishes on hidden test groups, breaking naive all-features modeling and random CV.",
+      "why_it_adds_difficulty": "Exposes blind AutoML/XGBoost habits. A solver that throws every column into a model and runs random train/val split sees ~98% validation accuracy—then crashes to random guessing on the hidden shifted test set unless it audits feature provenance and uses group/temporal validation.",
+      "when_to_use": "Tabular ML, classification/regression pipelines, model debugging, data-centric ML, or evaluation-harness tasks.",
+      "when_not_to_use": "GPU kernel optimization, pure serving/deployment, or tasks with no supervised train/eval split.",
+      "target_shortcuts_broken": [
+        "Dumping all columns into XGBoost/LightGBM/PyTorch without auditing leakage or group structure",
+        "Using naive random train/test split when groups/sites/timestamps shift at deployment",
+        "Optimizing raw in-distribution CV score without checking out-of-group generalization"
+      ],
+      "evidence_sources": [
+        "train.csv containing real predictive features alongside 1-2 realistic source/collection metadata columns (e.g., site_id, scanner_version, ingest_hour) and group identifiers",
+        "Local data dictionary or README noting that production deployment evaluates on unseen hospitals/sites/time periods"
+      ],
+      "how_to_build": {
+        "environment_setup": "Generate train.csv where a realistic metadata/proxy feature correlates ~0.90 with the label inside training sites, while genuine domain features support ~0.85-0.90 AUC cleanly across all sites. Generate hidden test.csv inside /tests/ from unseen groups where the spurious feature's correlation is inverted or randomized.",
+        "solution_steps": [
+          "Inspect: Audit feature distributions, group structure, and per-group target correlations in train.csv.",
+          "Derive: Detect that random CV dramatically outperforms GroupKFold/temporal CV, and pinpoint the leaky/spurious column(s) driving the gap.",
+          "Execute: Remove or neutralize spurious features, build a leak-free preprocessing pipeline, and train/tune the model using group-aware validation.",
+          "Validate: Verify strong, stable performance across every held-out group fold.",
+          "Finalize: Save the trained model/pipeline and prediction entrypoint."
+        ]
+      },
+      "expected_artifacts": [
+        {
+          "role": "evidence",
+          "description": "train.csv with group structure and realistic metadata columns plus data dictionary."
+        },
+        {
+          "role": "intermediate",
+          "description": "Clean feature pipeline / training script using group-aware validation."
+        },
+        {
+          "role": "final",
+          "description": "Saved model/inference script achieving high accuracy on hidden shifted test.csv."
+        }
+      ],
+      "how_to_verify": "1) Run the solver's saved model/inference script on hidden shifted test.csv inside /tests/. 2) Assert performance (e.g., ROC-AUC or F1) clears a threshold that a naive all-features baseline reliably fails (confirm baseline <0.55 while clean model >=0.85). 3) Assert the pipeline runs cleanly on unseen group IDs without KeyError/OneHotEncoder crashes.",
+      "anti_shortcut": "Ensure hidden test.csv is never exposed in the container during agent execution; verify during task creation that naive all-features XGBoost/LogReg fails badly on hidden test.csv.",
+      "prompt_rule": {
+        "mention": [
+          "The real-world prediction goal, training file path, and model/prediction interface.",
+          "That evaluation measures generalization to unseen sites/groups/future periods."
+        ],
+        "hide": [
+          "Which specific column(s) are spurious or leaky.",
+          "Any instruction to run GroupKFold or drop a named feature."
+        ]
+      },
+      "concrete_example": {
+        "naive_baseline": "Train a classifier on patient_train.csv to predict readmission risk and save model.pkl.",
+        "with_operator": "In train.csv, 95% of high-risk patients came from clinic_code='C04' (a specialty ward), while hidden test.csv comes from new clinics where clinic_code is flipped. Naive models memorize clinic_code and collapse on test.csv.",
+        "why_solvers_struggle": "Solvers celebrate a 0.97 random-CV score and never check feature importances against group-holdout performance."
+      }
+    },
+    {
+      "id": "coupled_intertemporal_constraint",
+      "name": "Early Choices Lock Later Costs",
+      "category": "operations",
+      "tier": "domain_native",
+      "source_family": "domain_native_operations",
+      "summary": "Design a multi-period scheduling, routing, or allocation problem where greedy step-by-step decisions trap later periods into infeasible or high-cost states, requiring global optimization.",
+      "why_it_adds_difficulty": "Frontier agents default to greedy heuristics ('assign the cheapest available truck/shift at each step'). Coupled intertemporal constraints—setup costs, crew rest rules, inventory carry-over, or positioning dependencies—cause greedy scripts to violate feasibility or blow the optimality gap.",
+      "when_to_use": "Logistics/freight dispatch, flight/crew scheduling, warehouse/production planning, energy dispatch, or resource allocation tasks.",
+      "when_not_to_use": "Single-period static accounting or pure rule-lookup tasks with no sequential decision coupling.",
+      "target_shortcuts_broken": [
+        "Greedy chronological assignment heuristics",
+        "Solving each day/period independently without carry-over state",
+        "Ignoring hard feasibility constraints (crew rest, capacity, positioning) to minimize cost"
+      ],
+      "evidence_sources": [
+        "Multi-period demand, capacity, cost, and transition tables in /app/data/",
+        "Operational policy document specifying hard constraints (rest windows, changeover times, capacity) and objective function"
+      ],
+      "how_to_build": {
+        "environment_setup": "Construct a multi-period optimization instance (plus optional hidden test instances) where greedy selection visibly looks optimal in Period 1 but forces expensive emergency penalties or deadlocks in Periods 3-5. Pre-install standard solvers (e.g., scipy/ortools/pulp) or let the solver formulate MILP/CP/DP.",
+        "solution_steps": [
+          "Inspect: Read demand schedules, resource capacities, transition/setup costs, and hard operational constraints.",
+          "Derive: Formulate the global multi-period optimization model (MILP, CP-SAT, or dynamic programming) capturing all carry-over states.",
+          "Execute: Solve the instance(s) to optimality or within the tight optimality gap and serialize the schedule.",
+          "Validate: Run an independent feasibility and cost checker across every period and resource transition.",
+          "Finalize: Output the verified dispatch/production plan."
+        ]
+      },
+      "expected_artifacts": [
+        {
+          "role": "evidence",
+          "description": "Multi-period input tables and operational constraint documentation."
+        },
+        {
+          "role": "intermediate",
+          "description": "Optimization formulation script and feasibility check output."
+        },
+        {
+          "role": "final",
+          "description": "Valid schedule/plan achieving 100% hard-constraint feasibility and beating the greedy baseline within a tight gap of optimal."
+        }
+      ],
+      "how_to_verify": "1) Independently verify every hard constraint across all time periods and transitions (zero violations allowed). 2) Recompute total objective cost from scratch in the verifier and assert it is within a tight gap (e.g., <=1-3%) of the reference optimal solution and strictly beats a naive greedy baseline by a clear margin.",
+      "anti_shortcut": "Verify during task creation that a simple greedy heuristic fails either feasibility or the objective threshold; recompute costs from raw input tables so solvers cannot self-report fake low costs.",
+      "prompt_rule": {
+        "mention": [
+          "The planning objective, input files, and schedule output format.",
+          "Pointer to the operational constraints document."
+        ],
+        "hide": [
+          "The reference optimal objective value or which solver library to use.",
+          "Which specific periods contain the greedy trap."
+        ]
+      },
+      "concrete_example": {
+        "naive_baseline": "Assign cargo flights to routes each day minimizing that day's fuel cost.",
+        "with_operator": "Add aircraft repositioning continuity, mandatory maintenance windows after 18 flight hours, and steep overnight hangar fees. Greedy day-1 choices strand planes at the wrong hub on day 3; MILP/CP-SAT finds the globally feasible low-cost schedule.",
+        "why_solvers_struggle": "Agents write a quick greedy Python loop that satisfies day 1, gets stuck on day 3, and patches around it with ad-hoc swaps that still violate rest/positioning rules."
+      }
+    },
+    {
+      "id": "hierarchical_rule_precedence",
+      "name": "Conflicting Policy Rules",
+      "category": "operations",
+      "tier": "domain_native",
+      "source_family": "domain_native_operations",
+      "summary": "Spread interacting business, regulatory, or compliance rules across base policies, effective-date amendments, and exception memos so precedence resolution is required.",
+      "why_it_adds_difficulty": "Real operations/compliance tasks rarely have one flat checklist. Clauses override each other by effective date, jurisdiction, tier, or carve-out—catching solvers that read only the main manual or apply rules in the wrong priority order.",
+      "when_to_use": "Insurance/medical claims adjudication, tax/regulatory filings, financial risk weighting (e.g., Basel/SA-CCR), warranty triage, or procurement compliance.",
+      "when_not_to_use": "Pure numerical optimization or software compilation tasks with no policy/regulatory ruleset.",
+      "target_shortcuts_broken": [
+        "Applying only the base policy document while missing amendments or carve-out memos",
+        "Evaluating overlapping rules in arbitrary order instead of explicit precedence/effective-date hierarchy",
+        "Missing near-threshold boundary conditions that flip exemption status"
+      ],
+      "evidence_sources": [
+        "Base policy manual plus dated amendment notices, regional addenda, or exception tables in /app/policies/",
+        "Transaction, claim, or filing records spanning multiple dates, tiers, and edge cases"
+      ],
+      "how_to_build": {
+        "environment_setup": "Create a realistic policy folder (e.g., base_policy_2025.md, q3_amendment.md, regional_exceptions.csv) with clear, unambiguous precedence rules (e.g., newer effective date overrides base, explicit carve-out overrides general cap), and seed records that hit interactions and boundary thresholds.",
+        "solution_steps": [
+          "Inspect: Read every policy document, amendment, effective date, and exception table in the workspace.",
+          "Derive: Construct the exact deterministic rule-precedence tree (by effective date, scope, and exception priority).",
+          "Execute: Implement the adjudication/calculation engine applying the reconciled rule hierarchy to all records.",
+          "Validate: Audit boundary cases (records right on effective dates or exemption cutoffs) against every applicable clause.",
+          "Finalize: Produce the compliant filing/adjudication report with rule-basis citations if requested."
+        ]
+      },
+      "expected_artifacts": [
+        {
+          "role": "evidence",
+          "description": "Multi-document policy hierarchy and transaction/claim dataset."
+        },
+        {
+          "role": "intermediate",
+          "description": "Rule-engine script or structured rule-resolution table."
+        },
+        {
+          "role": "final",
+          "description": "Final adjudicated decisions/calculations matching the exact reconciled policy hierarchy."
+        }
+      ],
+      "how_to_verify": "1) Assert exact agreement on overall totals and per-record decisions. 2) Include targeted verifier checks specifically on records affected by amendments, precedence conflicts, and boundary dates so base-policy-only solutions fail decisively.",
+      "anti_shortcut": "Ensure every policy interaction is unambiguous (zero subjective judgment required), and verify that applying only base_policy fails on >=25% of test records.",
+      "prompt_rule": {
+        "mention": [
+          "The compliance/adjudication goal, records file, and final output contract.",
+          "Fair pointer to the policies directory."
+        ],
+        "hide": [
+          "Which specific amendment overrides which base clause.",
+          "Which records are edge cases or hit effective-date cutoffs."
+        ]
+      },
+      "concrete_example": {
+        "naive_baseline": "Classify warranty claims using a single clean rules.md file.",
+        "with_operator": "Split rules across base_warranty.md, 2026_battery_addendum.md (effective July 1), and enterprise_overrides.csv. Claims filed on July 1 for enterprise battery parts fail if the solver ignores effective dates or addendum priority.",
+        "why_solvers_struggle": "Agents skim the largest policy file, miss a short addendum or effective-date cutoff, or hardcode if/elif branches in the wrong precedence order."
+      }
+    },
+    {
+      "id": "split_or_retroactive_reconciliation",
+      "name": "Partial & Retroactive Adjustments",
+      "category": "operations",
+      "tier": "domain_native",
+      "source_family": "domain_native_operations",
+      "summary": "Include realistic accounting and operational edge cases—partial refunds, split shipments, pro-rated periods, credit memos, and currency rounding—so naive SUM() queries fail.",
+      "why_it_adds_difficulty": "Breaks one-liner SQL/pandas aggregations. Real ledgers contain retroactive adjustments, multi-leg shipments, bundle discounts, and rounding rules that must be reconciled across multiple event tables to balance to the cent.",
+      "when_to_use": "Billing, revenue/refund auditing, supply-chain inventory reconciliation, financial reporting, or payroll/claims accounting.",
+      "when_not_to_use": "Tasks with no financial, inventory, or quantity-conservation ledger.",
+      "target_shortcuts_broken": [
+        "Naive SQL SUM() / groupby aggregations over raw transaction rows",
+        "Double-counting split shipments or ignoring credit memos/voided adjustments",
+        "Floating-point drift instead of exact decimal/banker's rounding per accounting policy"
+      ],
+      "evidence_sources": [
+        "Separate ledger/event tables (orders, line_items, shipments, credit_memos, fx_rates)",
+        "Accounting/reconciliation convention note specifying rounding mode, FX date basis, and proration rules"
+      ],
+      "how_to_build": {
+        "environment_setup": "Build a multi-table ledger where standard orders coexist with realistic edge cases: split shipments billed across two invoices, partial bundle returns with proportional promo/tax allocation, retroactive rate credits, and multi-currency conversion on settlement vs. order date.",
+        "solution_steps": [
+          "Inspect: Examine all ledger tables, foreign keys, status codes, and local accounting/rounding conventions.",
+          "Derive: Map exact reconciliation logic for split legs, proportional discount/tax proration, retroactive credits, and exact Decimal rounding.",
+          "Execute: Compute line-level and account-level reconciled balances across all tables.",
+          "Validate: Assert double-entry/conservation checks (net invoiced - credits - refunds == settled balance to the cent).",
+          "Finalize: Emit the reconciled financial/inventory report."
+        ]
+      },
+      "expected_artifacts": [
+        {
+          "role": "evidence",
+          "description": "Multi-table operational/accounting records and rounding/FX policy notes."
+        },
+        {
+          "role": "intermediate",
+          "description": "Line-level reconciliation table tying orders, splits, and retroactive adjustments."
+        },
+        {
+          "role": "final",
+          "description": "Final balanced summary report matching ground truth to exact precision."
+        }
+      ],
+      "how_to_verify": "1) Assert exact (or tight cent-level) agreement on aggregate totals and per-account/per-category breakdowns. 2) Include targeted assertions on accounts containing split shipments, partial bundle returns, and retroactive credits so naive SUM() fails.",
+      "anti_shortcut": "Reject solutions that match naive unadjusted sums, drop voided/partial rows improperly, or exhibit float-rounding errors on multi-currency settlements.",
+      "prompt_rule": {
+        "mention": [
+          "The reconciliation objective, ledger directory, and required output report.",
+          "Pointer to local accounting/settlement policy docs."
+        ],
+        "hide": [
+          "Which specific accounts or invoices contain split shipments, partial bundle returns, or retroactive credits.",
+          "Step-by-step join/proration formulas already implied by the policy docs."
+        ]
+      },
+      "concrete_example": {
+        "naive_baseline": "Compute total monthly revenue and refund loss by summing orders.csv minus refunds.csv.",
+        "with_operator": "Add multi-item promo bundles with partial returns, split shipments generating duplicate parent order rows on joins, and EUR/USD settlements converted at settlement date. Naive merges double-count order totals and misallocate tax.",
+        "why_solvers_struggle": "Agents do a quick pandas merge on order_id, accidentally create fan-out duplicates on split shipments, and use float64 instead of exact Decimal rounding."
+      }
+    },
+    {
+      "id": "parametric_clearance_and_interference",
+      "name": "Parts Must Actually Fit",
+      "category": "hardware",
+      "tier": "domain_native",
+      "source_family": "domain_native_hardware",
+      "summary": "Verify parametric 3D CAD models through a real geometry kernel checking watertight manifolds, zero solid-body collisions, assembly clearances, and stability under parameter sweeps.",
+      "why_it_adds_difficulty": "CLI agents cannot visually inspect 3D renders easily and often write CAD scripts with subtle overlapping solids, non-manifold edges, or hardcoded offsets that collide the moment a dimension changes.",
+      "when_to_use": "Programmatic CAD modeling tasks (OpenSCAD, CadQuery, FreeCAD, trimesh/STEP/STL generation).",
+      "when_not_to_use": "Digital logic (RTL) or pure software tasks with no 3D mechanical geometry.",
+      "target_shortcuts_broken": [
+        "Hardcoding absolute coordinates instead of parametric constraints",
+        "Creating overlapping/intersecting mating parts or non-watertight meshes",
+        "Checking only bounding boxes without verifying boolean intersection volume == 0 and exact clearance gaps"
+      ],
+      "evidence_sources": [
+        "Mechanical design specification (dimensions, tolerances, mating interfaces, wall thickness limits)",
+        "Parametric CAD script template or mating reference part (STEP/STL) in /app/"
+      ],
+      "how_to_build": {
+        "environment_setup": "Install an executable CAD/geometry kernel (e.g., CadQuery/OpenCASCADE, FreeCAD, OpenSCAD + trimesh) in Docker. Define a multi-part mechanical assembly or enclosure with parametric inputs, minimum wall thickness, and exact mating clearance against a provided reference component.",
+        "solution_steps": [
+          "Inspect: Parse the mechanical spec and inspect any reference STEP/STL mating parts programmatically (bounding boxes, hole centers, axes).",
+          "Derive: Express all part coordinates, hole patterns, and clearance offsets parametrically from the input configuration.",
+          "Execute: Generate the parametric CAD script and export the required STEP/STL geometries.",
+          "Validate: Run programmatic geometry checks (is_watertight, boolean intersection volume == 0, minimum clearance distance, bounding-box/mass bounds) across default and perturbed parameter values.",
+          "Finalize: Save the parametric generator script and exported assembly artifacts."
+        ]
+      },
+      "expected_artifacts": [
+        {
+          "role": "evidence",
+          "description": "Mechanical specification and reference mating geometry files."
+        },
+        {
+          "role": "intermediate",
+          "description": "Parametric CAD generator script."
+        },
+        {
+          "role": "final",
+          "description": "Exported watertight STEP/STL parts verified free of interference across parameter values."
+        }
+      ],
+      "how_to_verify": "1) Load exported meshes/solids in a real CAD kernel (CadQuery/trimesh/OpenCASCADE) and assert watertightness, valid volume, and exact interface dimensions. 2) Compute boolean intersection volume between mating parts and assert zero collision plus exact clearance tolerance. 3) Re-run the solver's parametric script with 1-2 perturbed input parameters and assert the re-generated parts still mate cleanly with zero interference.",
+      "anti_shortcut": "Reject static hardcoded STL files that ignore parameter inputs, hollow/empty shells that fail wall-thickness checks, or models that only match outer bounding boxes while colliding internally.",
+      "prompt_rule": {
+        "mention": [
+          "The mechanical assembly objective, required parametric inputs, tolerances, and output file paths.",
+          "Pointer to reference parts and design spec."
+        ],
+        "hide": [
+          "The hidden perturbed parameter values the verifier will re-test.",
+          "Internal mesh-intersection check implementation."
+        ]
+      },
+      "concrete_example": {
+        "naive_baseline": "Generate an STL box enclosure of size 100x60x30 mm with 4 corner screw holes.",
+        "with_operator": "Provide a reference PCB STEP model and require a parametric two-piece snap-fit enclosure with 0.3mm mating clearance, >=2mm wall thickness, and aligned port cutouts that still fits cleanly when PCB length is changed by +15mm.",
+        "why_solvers_struggle": "Without visual feedback, agents misalign coordinate axes, create hidden solid overlaps around bosses/cutouts, or hardcode offsets that break under parameter re-evaluation."
+      }
+    },
+    {
+      "id": "cycle_accurate_hazard_injection",
+      "name": "Timing & Pipeline Collisions",
+      "category": "hardware",
+      "tier": "domain_native",
+      "source_family": "domain_native_hardware",
+      "summary": "Test digital logic, RTL, or SoC designs with back-to-back cycle-accurate hazard sequences (data/control hazards, backpressure, bus stalls) rather than isolated spaced-out operations.",
+      "why_it_adds_difficulty": "RTL designs often pass simple unit tests where operations are separated by idle cycles, then fail immediately when consecutive instructions/transactions trigger forwarding clashes, load-use stalls, valid/ready handshake deadlocks, or reset glitches.",
+      "when_to_use": "Verilog/SystemVerilog/Chisel/VHDL RTL design, CPU pipelines, memory controllers, AXI/streaming interfaces, or SoC verification tasks.",
+      "when_not_to_use": "Pure software algorithms or CAD mechanical tasks with no clocked digital-logic simulation.",
+      "target_shortcuts_broken": [
+        "Combinational loops or missing stall/forwarding logic hidden by spaced-out test vectors",
+        "Breaking valid/ready AXI-style handshakes under backpressure",
+        "Meeting functional correctness only by inserting excessive idle bubbles that blow cycle-latency budgets"
+      ],
+      "evidence_sources": [
+        "RTL codebase, module port specification, and cycle-accurate simulator (Verilator, Icarus Verilog, cocotb)",
+        "Simple baseline testbench showing basic single-transaction operation"
+      ],
+      "how_to_build": {
+        "environment_setup": "Provide an RTL module/pipeline (e.g., 5-stage RISC-V core, streaming FIFO/DMA, or bus arbiter) and a basic smoke testbench in Docker with Verilator/cocotb. Build a hidden cycle-accurate grader testbench that fires back-to-back RAW/WAW dependencies, branch mispredictions, and random valid/ready backpressure under a cycle-count ceiling.",
+        "solution_steps": [
+          "Inspect: Trace RTL pipeline stages, state machines, handshake signals, and timing waveforms (VCD/logs).",
+          "Derive: Identify every data hazard, flush/stall condition, and backpressure edge case.",
+          "Execute: Implement clean forwarding paths, hazard-detection stalls, and protocol-compliant handshake registers.",
+          "Validate: Write a stress testbench with back-to-back dependent operations, random stall injection, and a golden reference model.",
+          "Finalize: Ensure clean lint/compile (zero latches/combinational loops) and passing cycle-accurate simulation."
+        ]
+      },
+      "expected_artifacts": [
+        {
+          "role": "evidence",
+          "description": "RTL source files, interface spec, and basic smoke testbench."
+        },
+        {
+          "role": "intermediate",
+          "description": "Updated synthesizable RTL passing Verilator lint with zero warnings/loops."
+        },
+        {
+          "role": "final",
+          "description": "Cycle-accurate simulation outputs matching golden reference under hazard and backpressure stress within cycle budget."
+        }
+      ],
+      "how_to_verify": "1) Compile with strict Verilator/linter flags (rejecting combinational loops or unintended latches). 2) Simulate against hidden back-to-back hazard, branch-flush, reset, and randomized backpressure sequences, comparing cycle-by-cycle outputs against a golden behavioral model. 3) Assert total execution cycles stay within a calibrated performance budget (preventing 'stall everything every cycle' hacks).",
+      "anti_shortcut": "Reject non-synthesizable testbench hacks (#delays), solutions that stall every instruction unconditionally (failing cycle budget), or designs that fail randomized valid/ready backpressure.",
+      "prompt_rule": {
+        "mention": [
+          "The RTL module contract, protocol semantics, and performance/latency expectation.",
+          "Pointer to RTL files and simulator toolchain."
+        ],
+        "hide": [
+          "The hidden hazard instruction sequences, random backpressure seeds, and exact golden testbench vectors."
+        ]
+      },
+      "concrete_example": {
+        "naive_baseline": "Implement a pipelined ALU/processor that passes single instructions separated by NOPs.",
+        "with_operator": "Hidden cocotb/Verilator suite fires back-to-back load-use dependencies, branch-taken flushes right after memory writes, and random downstream ready=0 stalls with a max CPI ceiling of 1.35.",
+        "why_solvers_struggle": "Agents fix one forwarding path at a time, accidentally introduce off-by-one bubble flushes, or deadlock when ready deasserts simultaneously with a branch flush."
+      }
+    },
+    {
+      "id": "physical_drc_and_loss_budget",
+      "name": "Physical Layout Limits",
+      "category": "hardware",
+      "tier": "domain_native",
+      "source_family": "domain_native_hardware",
+      "summary": "Enforce executable physical design rules (minimum spacing, bend radius, keep-out zones, crossing limits) and signal/loss budgets via a physics/DRC checker rather than pure connectivity.",
+      "why_it_adds_difficulty": "Connecting pins on a grid is an easy shortest-path graph problem. Enforcing continuous physical geometry—minimum bend radii, trace spacing, layer transitions, crosstalk, and cumulative loss budgets—breaks simple Manhattan routing.",
+      "when_to_use": "PCB routing, photonic waveguide routing, chip floorplanning/placement, or physical layout optimization tasks.",
+      "when_not_to_use": "Logical RTL or high-level software graph tasks with no physical geometry or DRC constraints.",
+      "target_shortcuts_broken": [
+        "Naive A*/Manhattan grid routing with sharp 90-degree bends or overlapping traces",
+        "Ignoring keep-out obstacles, minimum spacing, or cumulative propagation/bend loss",
+        "Routing nets independently in order so later nets get blocked or violate DRC"
+      ],
+      "evidence_sources": [
+        "Pin/port netlist, die/board obstacle map, and physical design rule specification (min bend radius, spacing, loss per mm/bend/crossing)",
+        "Local DRC/physics evaluation utility or spec formulas"
+      ],
+      "how_to_build": {
+        "environment_setup": "Define a realistic layout instance (e.g., multi-port photonic chip or congested 2-layer PCB) with obstacles, tight pitch, and a deterministic geometric/physics checker that validates every polyline/spline for connectivity, zero DRC violations, and total insertion loss or delay within budget.",
+        "solution_steps": [
+          "Inspect: Parse port coordinates, angles, obstacle polygons, and exact DRC/loss formulas.",
+          "Derive: Formulate a physics-aware routing/placement algorithm (e.g., rip-up-and-reroute, smooth Euler/circular arcs, negotiated congestion, or constrained optimization).",
+          "Execute: Generate the routed layout artifact (GDS/JSON/KiCad/geometry coordinates).",
+          "Validate: Run full geometric DRC checks (bend curvature, pairwise segment clearance, obstacle overlap) and compute worst-case path loss.",
+          "Finalize: Export the verified DRC-clean layout."
+        ]
+      },
+      "expected_artifacts": [
+        {
+          "role": "evidence",
+          "description": "Netlist, obstacle geometry, and physical DRC/loss specification."
+        },
+        {
+          "role": "intermediate",
+          "description": "Routing/layout generator script and self-check metrics."
+        },
+        {
+          "role": "final",
+          "description": "DRC-clean layout file satisfying connectivity and loss/timing budgets."
+        }
+      ],
+      "how_to_verify": "1) Independently verify all required ports are connected with valid entry/exit angles. 2) Run an executable geometric DRC verifier checking minimum curvature/bend radius, minimum trace-to-trace and trace-to-obstacle clearance, and layer/crossing limits. 3) Independently compute propagation + bend + crossing loss (or delay) for every net and assert all stay within budget.",
+      "anti_shortcut": "Verify continuous segment geometry (not just discrete grid cell occupancy) so diagonal shortcuts, overlapping arcs, or self-reported loss numbers are caught immediately.",
+      "prompt_rule": {
+        "mention": [
+          "The routing/layout objective, input netlist/obstacles, physical rule thresholds, and output format.",
+          "Pointer to workspace specs."
+        ],
+        "hide": [
+          "The reference routing topology or optimization algorithm.",
+          "Hidden stress netlists if multi-instance grading is used."
+        ]
+      },
+      "concrete_example": {
+        "naive_baseline": "Route 8 source-to-destination nets on a 2D grid avoiding rectangular obstacles.",
+        "with_operator": "Require smooth photonic waveguide routes with minimum 10um bend radius, >=3um spacing, max 2 crossings per path, and total insertion loss <= 1.8 dB verified by a continuous geometry + loss checker.",
+        "why_solvers_struggle": "Agents write grid A* routers that violate curvature/spacing at corners or deadlock when early routes block congested channels."
+      }
+    },
+    {
+      "id": "polyphonic_overlap_and_voice_crossing",
+      "name": "Overlapping Voices & Noise",
+      "category": "media",
+      "tier": "domain_native",
+      "source_family": "domain_native_media",
+      "summary": "Use polyphonic audio with simultaneous overlapping voices, voice crossings, or light acoustic degradation so naive monophonic pitch trackers fail and proper DSP/music-theory separation is required.",
+      "why_it_adds_difficulty": "CLI agents cannot listen to audio directly; they must inspect spectra programmatically. Monophonic pitch trackers (basic autocorrelation/YIN) break completely when harmonics overlap, multiple voices cross registers, or light reverb/tempo drift blurs note onsets.",
+      "when_to_use": "Audio transcription (MIDI/MusicXML), music analysis, speech/speaker separation, or acoustic signal-processing tasks.",
+      "when_not_to_use": "Visual layout or document/PDF tasks with no audio signal component.",
+      "target_shortcuts_broken": [
+        "Using a single-pitch tracker (e.g., librosa.pyin) on multi-voice audio",
+        "Sorting simultaneous notes strictly by pitch height when voices cross registers",
+        "Hardcoding a fixed tempo grid when light tempo drift or expressive timing is present"
+      ],
+      "evidence_sources": [
+        "Raw polyphonic audio file(s) (.wav/.flac) with subtle room noise/reverb or timbre differences",
+        "Optional musical/acoustic metadata (e.g., instrumentation, voice ranges, or output notation contract)"
+      ],
+      "how_to_build": {
+        "environment_setup": "Synthesize or curate realistic polyphonic audio (e.g., 3-4 part SATB vocal/instrument harmony with distinct timbres, overlapping harmonics, at least 1-2 voice crossings, and mild noise/reverb) where ground-truth MIDI/note events are known exactly.",
+        "solution_steps": [
+          "Inspect: Analyze waveform, sample rate, STFT/CQT spectrograms, onset strength, and spectral peaks programmatically.",
+          "Derive: Separate simultaneous fundamental frequencies from shared overtones (e.g., CQT + NMF/harmonic salience, multi-pitch estimation, and voice-leading continuity for crossings).",
+          "Execute: Extract time-aligned note onsets, offsets, pitches, and voice assignments into the target format (MIDI/JSON/MusicXML).",
+          "Validate: Re-synthesize or overlay detected notes onto the CQT spectrogram and check residual energy and voice-leading smoothness.",
+          "Finalize: Export the transcribed score/annotation file."
+        ]
+      },
+      "expected_artifacts": [
+        {
+          "role": "evidence",
+          "description": "Polyphonic audio recording and notation/format specification."
+        },
+        {
+          "role": "intermediate",
+          "description": "DSP analysis script and extracted multi-pitch/onset events."
+        },
+        {
+          "role": "final",
+          "description": "Time-aligned transcription (MIDI/JSON/MusicXML) clearing onset-pitch and voice-assignment F1 bars."
+        }
+      ],
+      "how_to_verify": "1) Compute standard time-aligned note evaluation metrics (e.g., mir_eval onset+pitch F1 with realistic 50ms onset tolerance) against exact ground truth. 2) Score voice-assignment accuracy specifically across overlapping/crossing passages so naive pitch-sorted voice assignment fails.",
+      "anti_shortcut": "Strip any embedded MIDI/title/composer metadata tags from the audio file header (`ffprobe` check during build), and verify a naive monophonic pitch tracker scores far below the pass threshold.",
+      "prompt_rule": {
+        "mention": [
+          "The transcription/analysis goal, input audio path, and exact output format.",
+          "Any musical conventions not inferable from audio alone (e.g., voice labels)."
+        ],
+        "hide": [
+          "Exact number of voice crossings, SNR/reverb parameters, or specific DSP algorithm.",
+          "Hidden mir_eval tolerance bands unless standard."
+        ]
+      },
+      "concrete_example": {
+        "naive_baseline": "Transcribe a clean single-instrument melody .wav file into MIDI notes.",
+        "with_operator": "Provide a 4-voice polyphonic recording with mild reverb and two alto/tenor voice crossings where harmonic overtones collide. Naive peak-picking hallucinates octave errors and swaps voices at every crossing.",
+        "why_solvers_struggle": "Agents cannot 'hear' octave hallucinations or swapped voices, so they must build programmatic harmonic-suppression and continuity checks."
+      }
+    },
+    {
+      "id": "cross_viewport_reflow_constraint",
+      "name": "Multi-Screen Layout Check",
+      "category": "media",
+      "tier": "domain_native",
+      "source_family": "domain_native_media",
+      "summary": "Verify frontend/visual layout fixes in a real headless browser across multiple viewport widths and dynamic content states, checking DOM bounding boxes, overlap, overflow, and layout shift.",
+      "why_it_adds_difficulty": "CLI agents edit CSS blind without seeing the rendered pixels. Fixes that look clean in source code or on a single desktop width routinely cause horizontal overflow, overlapping text, clipped buttons, or high Cumulative Layout Shift (CLS) on mobile/tablet widths or slow-loading images.",
+      "when_to_use": "Frontend CSS/layout engineering, responsive web UI fixes, Core Web Vitals (CLS) optimization, or HTML-to-PDF visual rendering.",
+      "when_not_to_use": "Backend APIs, CLI tools, or audio tasks with no visual DOM/page rendering.",
+      "target_shortcuts_broken": [
+        "Editing CSS by guessing without rendering in a headless browser (Playwright/Chromium)",
+        "Fixing desktop layout while causing horizontal scrollbars or overlapping boxes on 375px mobile viewports",
+        "Hiding dynamic elements (display: none) to artificially achieve zero layout shift"
+      ],
+      "evidence_sources": [
+        "Web app/HTML+CSS source files and local dev server",
+        "Headless browser tooling (Playwright/Chromium) installed in the container for programmatic DOM/rect inspection"
+      ],
+      "how_to_build": {
+        "environment_setup": "Provide a realistic web page/app with late-loading media/fonts, dynamic banners, or broken responsive grids that cause measurable CLS, element collisions, or horizontal overflow across desktop (1440px), tablet (768px), and mobile (375px) viewports.",
+        "solution_steps": [
+          "Inspect: Launch the app in a headless browser via Playwright/Puppeteer, measure bounding boxes, scrollWidth, overlaps, and CLS across multiple viewports.",
+          "Derive: Identify the exact CSS/DOM root causes (missing intrinsic aspect-ratio/dimensions, fixed widths, unreserved ad/banner space, z-index/flex wrapping bugs).",
+          "Execute: Repair HTML/CSS layout rules preserving all visible content and interactive elements.",
+          "Validate: Re-run automated DOM geometry and CLS checks across desktop, tablet, and mobile viewports (plus simulated delayed asset loads).",
+          "Finalize: Leave the clean responsive frontend build ready for verification."
+        ]
+      },
+      "expected_artifacts": [
+        {
+          "role": "evidence",
+          "description": "Web frontend codebase exhibiting responsive/CLS defects."
+        },
+        {
+          "role": "intermediate",
+          "description": "Updated HTML/CSS/JS preserving all required page components."
+        },
+        {
+          "role": "final",
+          "description": "Rendered page passing programmatic DOM geometry, visibility, and CLS checks across all viewports."
+        }
+      ],
+      "how_to_verify": "1) Render the page in headless Chromium across multiple viewports (e.g., 375x812, 768x1024, 1440x900) with simulated delayed image/font loads. 2) Assert all required content elements remain visible with non-zero bounding boxes (blocking display:none cheats). 3) Assert zero horizontal overflow (scrollWidth <= clientWidth), zero unintended element overlaps, and CLS <= threshold (e.g., 0.05).",
+      "anti_shortcut": "Reject solutions that delete or hide offending banners/images, freeze scrolling with overflow:hidden that clips readable text, or only fix one viewport width.",
+      "prompt_rule": {
+        "mention": [
+          "The visual/layout stability goal (responsive behavior, CLS/overflow standards) and web app directory.",
+          "That all existing content and interactive controls must remain visible and usable."
+        ],
+        "hide": [
+          "Exact grader viewport dimensions or throttled network delay timings.",
+          "Specific CSS properties to edit."
+        ]
+      },
+      "concrete_example": {
+        "naive_baseline": "Fix a broken CSS flex container on a static landing page.",
+        "with_operator": "Include hero images without explicit aspect ratios, an asynchronously injected promo banner, and a 3-column card grid. Headless Playwright tests at 375px, 768px, and 1440px under throttled loading fail any fix that hides elements, clips text, or exceeds CLS 0.05.",
+        "why_solvers_struggle": "Agents tweak CSS heuristically without measuring actual rendered DOM rects across viewports and delayed asset loads."
+      }
+    },
+    {
+      "id": "degraded_layout_extraction",
+      "name": "Messy Scanned Structure",
+      "category": "media",
+      "tier": "domain_native",
+      "source_family": "domain_native_media",
+      "summary": "Provide multi-column, merged-cell, or mildly rotated/scanned PDFs or document images where plain text-dump tools scramble reading order and table structure.",
+      "why_it_adds_difficulty": "Breaks one-line pdftotext/pypdf extraction. Solvers must inspect visual coordinates, bounding boxes, table gridlines, or image deskewing/OCR pipelines to reconstruct accurate structured records.",
+      "when_to_use": "Document parsing, PDF/invoice/scientific-table extraction, OCR pipelines, or archival digitization tasks.",
+      "when_not_to_use": "Clean CSV/JSON data tasks where rasterizing a clean table into a blurry image adds artificial pain unrelated to the task.",
+      "target_shortcuts_broken": [
+        "Running raw pypdf/pdftotext and splitting lines with naive regexes",
+        "Reading across two columns as a single merged line",
+        "Misaligning values when table cells are empty, wrapped across lines, or span multiple columns"
+      ],
+      "evidence_sources": [
+        "Realistic multi-column PDFs or mildly degraded/skewed scanned document images in /app/docs/",
+        "Target structured schema (e.g., JSON/CSV spec) and installed document/OCR/vision libraries (pdfplumber, pypdfium2, opencv, tesseract)"
+      ],
+      "how_to_build": {
+        "environment_setup": "Generate realistic multi-page PDFs or rendered document scans featuring 2-column prose, borderless or merged-cell tables, wrapped multi-line descriptions, footnotes/headers, and optional light scan skew/noise—built programmatically from an exact ground-truth JSON so grading is 100% deterministic.",
+        "solution_steps": [
+          "Inspect: Render sample pages or inspect word bounding boxes/images to understand column layout, skew, headers, and table boundaries.",
+          "Derive: Design a layout-aware extraction pipeline (e.g., deskewing + line/column segmentation, coordinate clustering, or pdfplumber geometry rules).",
+          "Execute: Extract structured records across all pages while filtering repeating headers/footers and rejoining wrapped cells.",
+          "Validate: Run internal cross-checks (e.g., extracted row counts, line-item subtotals matching printed page totals, zero column-bleed strings).",
+          "Finalize: Write the structured output dataset matching the target schema."
+        ]
+      },
+      "expected_artifacts": [
+        {
+          "role": "evidence",
+          "description": "Multi-column/degraded PDF or scanned document files."
+        },
+        {
+          "role": "intermediate",
+          "description": "Layout-aware extraction script and intermediate bounding-box/OCR validation."
+        },
+        {
+          "role": "final",
+          "description": "Clean structured JSON/CSV file matching ground truth across all pages."
+        }
+      ],
+      "how_to_verify": "1) Compare extracted structured records against exact ground truth (exact match on IDs/numeric fields, normalized exact or tight edit-distance tolerance on OCR prose if scanned). 2) Include specific assertions on multi-line wrapped cells, empty cells, and cross-column boundaries so naive pdftotext fails clearly.",
+      "anti_shortcut": "Verify during task creation that raw pypdf.extract_text() scrambles column order or table columns; ensure no hidden text layer leaks clean answers on an intentionally scanned image task.",
+      "prompt_rule": {
+        "mention": [
+          "The document digitization/extraction goal, input directory, and target output file.",
+          "Pointer to the output schema specification."
+        ],
+        "hide": [
+          "Exact skew angles, column pixel coordinates, or which specific pages have merged/wrapped cells.",
+          "Which specific PDF/OCR library to use."
+        ]
+      },
+      "concrete_example": {
+        "naive_baseline": "Extract an invoice table from a single-column clean PDF using pypdf.",
+        "with_operator": "Provide a 6-page financial/scientific report PDF with 2-column layout, repeating headers, multi-line wrapped descriptions, blank optional columns, and a 2-degree scanned appendix page. Naive text dumps mix left/right columns and shift every blank cell left by one column.",
+        "why_solvers_struggle": "Solvers run raw text extraction, write fragile regexes that work on page 1, and silently corrupt columns on wrapped or empty cells on later pages."
+      }
+    },
+    {
+      "id": "bidirectional_state_reconciliation",
+      "name": "Two-Way State Sync",
+      "category": "evolution_agent",
+      "tier": "stage2_evolution",
+      "source_family": "broader_roles_and_state_preservation",
+      "horizon_axes": [
+        "broader_roles",
+        "state_preservation"
+      ],
+      "interaction_dependency": "action_feedback",
+      "summary": "Turn a one-way sync or import into a two-way reconciliation against an independently mutated target state, requiring conflict detection and preservation of valid edits on both sides.",
+      "why_it_adds_difficulty": "Prevents naive source-authoritative overwrites. Solvers must compare checkpoint, source, and destination states, detect concurrent edits or retirements, and reconcile both sides without clobbering legitimate work.",
+      "when_to_use": "Tasks that already passed Stage I for sync, import, packaging, or library/state management and can be evolved into a second-round reconciliation.",
+      "when_not_to_use": "Read-only single-file analysis tasks or brand-new Stage I seeds with no prior checkpoint state.",
+      "target_shortcuts_broken": [
+        "Blind rsync/copy --overwrite from source to destination",
+        "Wiping target state and re-importing from scratch",
+        "Ignoring concurrent edits that conflict with an explicit retirement"
+      ],
+      "evidence_sources": [
+        "Checkpoint snapshot metadata alongside source and destination states",
+        "Public reconciliation/conflict policy notes in workspace docs"
+      ],
+      "how_to_build": {
+        "environment_setup": "Seed a checkpoint baseline plus source and destination trees containing independent edits, a concurrent conflict, and at least one retirement-vs-edit collision.",
+        "solution_steps": [
+          "Inspect: Diff source and destination against the checkpoint baseline.",
+          "Derive: Classify non-conflicting edits, true conflicts, and retirement collisions under the public policy.",
+          "Execute: Apply reconciled updates atomically and record conflict flags where required.",
+          "Validate: Re-run native indexing/validation and check that unrelated edits on both sides survived.",
+          "Finalize: Persist the reconciled state and conflict report."
+        ]
+      },
+      "expected_artifacts": [
+        {
+          "role": "evidence",
+          "description": "Checkpoint, source, and destination states plus conflict policy."
+        },
+        {
+          "role": "intermediate",
+          "description": "Conflict-resolution log or diff mapping."
+        },
+        {
+          "role": "final",
+          "description": "Reconciled target state preserving valid dual-side edits."
+        }
+      ],
+      "how_to_verify": "1) Assert legitimate non-conflicting edits from both sides are preserved. 2) Assert true conflicts follow the policy (e.g., retained value + flagged). 3) Assert a naive source-overwrite fails.",
+      "anti_shortcut": "Reject solutions that delete destination-only valid items or overwrite the entire target directory with a fresh export.",
+      "prompt_rule": {
+        "mention": [
+          "The two-way reconciliation goal, checkpoint/source/destination paths, and conflict-report contract."
+        ],
+        "hide": [
+          "Which exact IDs or records conflict and the verifier's overwrite check."
+        ]
+      },
+      "concrete_example": {
+        "naive_baseline": "Mirror source media metadata into the destination catalog.",
+        "with_operator": "Checkpoint rating was 5, source is 4, destination is 3, and a retired source item was edited at destination. Blind overwrite fails.",
+        "why_solvers_struggle": "Agents default to last-writer-wins copies and miss three-way diffs against the checkpoint."
+      }
+    },
+    {
+      "id": "versioned_superseding_amendment",
+      "name": "Retroactive Versioned Amendment",
+      "category": "evolution_agent",
+      "tier": "stage2_evolution",
+      "source_family": "richer_evidence_and_state_preservation",
+      "horizon_axes": [
+        "richer_evidence",
+        "state_preservation"
+      ],
+      "interaction_dependency": "action_feedback",
+      "summary": "Reopen an already-accepted record or ledger upon arrival of a superseding amendment, committing a new version and propagating retroactive deltas while preserving prior history.",
+      "why_it_adds_difficulty": "Forces stateful lineage management rather than mutating rows in place. Solvers must keep historical versions intact, compute exact retroactive adjustments, and re-synchronize downstream consumers.",
+      "when_to_use": "Billing, enrollment, compliance, config-release, or ledger tasks with prior committed versions and downstream dependents.",
+      "when_not_to_use": "Stateless transformations or single-shot scripts with no versioned history.",
+      "target_shortcuts_broken": [
+        "In-place UPDATE/overwrite that erases prior committed versions",
+        "Applying a new rule forward only while ignoring retroactive adjustments",
+        "Updating one downstream table while leaving dependent records stale"
+      ],
+      "evidence_sources": [
+        "Committed prior version records and downstream acceptance/ledger tables",
+        "Superseding amendment or corrected source artifact with effective dates"
+      ],
+      "how_to_build": {
+        "environment_setup": "Seed an accepted vN state with downstream entries, then introduce a superseding amendment that requires v(N+1) plus a signed retroactive delta while retaining vN.",
+        "solution_steps": [
+          "Inspect: Load prior committed version vN, effective dates, and downstream status.",
+          "Derive: Compute the exact delta between vN and the amended eligibility/values.",
+          "Execute: Commit v(N+1) preserving vN, post the retroactive adjustment, and re-sync downstream records.",
+          "Validate: Verify history immutability, delta sign/magnitude, and downstream acceptance.",
+          "Finalize: Emit updated ledger/versioned artifacts."
+        ]
+      },
+      "expected_artifacts": [
+        {
+          "role": "evidence",
+          "description": "Prior committed version vN, downstream records, and amendment."
+        },
+        {
+          "role": "intermediate",
+          "description": "Computed delta/adjustment breakdown."
+        },
+        {
+          "role": "final",
+          "description": "Preserved vN, committed v(N+1), and reconciled downstream state."
+        }
+      ],
+      "how_to_verify": "1) Assert vN remains intact/unmutated. 2) Assert v(N+1) and retroactive delta match ground truth. 3) Assert downstream records reflect the revision.",
+      "anti_shortcut": "Reject destructive overwrites of vN or zero-delta re-submissions that skip retroactive accounting.",
+      "prompt_rule": {
+        "mention": [
+          "The amendment goal, requirement to preserve prior history, and output/version paths."
+        ],
+        "hide": [
+          "Exact dollar/count delta values and internal version-table keys."
+        ]
+      },
+      "concrete_example": {
+        "naive_baseline": "Re-run enrollment sync with the updated dependent record.",
+        "with_operator": "Case v5 is already accepted and billed; a corrected record requires committing v6, posting a retroactive adjustment, and keeping v5 intact.",
+        "why_solvers_struggle": "Agents overwrite the existing record instead of versioning and forget downstream re-validation."
+      }
+    },
+    {
+      "id": "dependency_chain_mutation",
+      "name": "Mid-Chain Layout Mutation",
+      "category": "evolution_agent",
+      "tier": "stage2_evolution",
+      "source_family": "deeper_mechanisms",
+      "horizon_axes": [
+        "deeper_mechanisms"
+      ],
+      "interaction_dependency": "exploration_judgment",
+      "summary": "Mutate an upstream artifact path, runtime version, or schema convention mid-task so downstream steps must re-bind from live inspection rather than cached assumptions.",
+      "why_it_adds_difficulty": "Exposes hardcoded paths, baked-in absolute references, and stale assumptions across multi-stage pipelines.",
+      "when_to_use": "Multi-stage build, packaging, relocation, or ETL tasks where earlier outputs feed later stages.",
+      "when_not_to_use": "Single-stage tasks without upstream/downstream handoffs.",
+      "target_shortcuts_broken": [
+        "Hardcoding staged/build paths from an earlier step",
+        "Copying artifacts without rewriting embedded metadata/manifests",
+        "Skipping live loader/consumer checks after relocation"
+      ],
+      "evidence_sources": [
+        "Upstream staged artifacts, manifests, or config files containing prior path/version bindings",
+        "Installed runtime/consumer tooling in the container"
+      ],
+      "how_to_build": {
+        "environment_setup": "Relocate or version-bump an upstream artifact (leaving embedded paths/checksums/symlinks stale) and require downstream packaging or execution to succeed against the live consumer.",
+        "solution_steps": [
+          "Inspect: Check live consumer/runtime expectations and embedded paths in staged artifacts.",
+          "Derive: Identify every stale reference, checksum, or version directory requiring re-binding.",
+          "Execute: Re-bind/relocate artifacts cleanly while keeping required compatibility links.",
+          "Validate: Test the live consumer against the updated path/layout.",
+          "Finalize: Update manifests/checksums to match final resolved paths."
+        ]
+      },
+      "expected_artifacts": [
+        {
+          "role": "evidence",
+          "description": "Staged artifacts with prior bindings and runtime consumer."
+        },
+        {
+          "role": "intermediate",
+          "description": "Relocated/re-bound artifacts and updated manifest."
+        },
+        {
+          "role": "final",
+          "description": "Live consumer verification passing on the evolved layout."
+        }
+      ],
+      "how_to_verify": "1) Run the live consumer against the new layout. 2) Assert manifests/checksums match resolved paths. 3) Assert prior compatibility constraints still hold.",
+      "anti_shortcut": "Reject symlinks into untouched temp folders that break when the build directory is moved.",
+      "prompt_rule": {
+        "mention": [
+          "The relocation/compatibility requirement and target manifest path."
+        ],
+        "hide": [
+          "Exact broken lines inside manifests or consumer CLI flags."
+        ]
+      },
+      "concrete_example": {
+        "naive_baseline": "Archive /app/stage into a tarball.",
+        "with_operator": "Staged files embed absolute build paths and a mismatched version directory; unpacking elsewhere fails until paths are made relative and re-verified.",
+        "why_solvers_struggle": "Agents pack raw files without checking embedded paths or runtime lookup rules."
+      }
+    },
+    {
+      "id": "conflicting_evidence_adjudication",
+      "name": "Contradictory Source Gate",
+      "category": "evolution_agent",
+      "tier": "stage2_evolution",
+      "source_family": "richer_evidence",
+      "horizon_axes": [
+        "richer_evidence"
+      ],
+      "interaction_dependency": "exploration_judgment",
+      "summary": "Pair authoritative-looking but invalid or stale artifacts with corroborating sources and explicit rule gates so observation actively flips decisions rather than confirming pre-labeled claims.",
+      "why_it_adds_difficulty": "Defeats 'trust the verified flag' shortcuts by separating document authenticity from rule eligibility and cross-source consistency.",
+      "when_to_use": "Audit, compliance, triage, or multi-source verification tasks with deterministic eligibility/validity rules.",
+      "when_not_to_use": "Tasks where validity rules are subjective or under-specified in workspace docs.",
+      "target_shortcuts_broken": [
+        "Treating status/verified flags as sufficient proof of eligibility",
+        "Ignoring secondary corroborating records when primary files conflict",
+        "Hardcoding decisions from a single record"
+      ],
+      "evidence_sources": [
+        "Primary records, corroborating logs/artifacts, and deterministic eligibility rules",
+        "Boundary cases (valid format but ineligible date/scope; conflicting IDs)"
+      ],
+      "how_to_build": {
+        "environment_setup": "Include at least two adversarial cases: one record with conflicting attributes resolved by corroboration, and one authentic record that fails a deterministic rule.",
+        "solution_steps": [
+          "Inspect: Cross-check primary records against corroborating sources and rule tables.",
+          "Derive: Separate provenance/authenticity from rule compliance for each entity.",
+          "Execute: Adjudicate every entity deterministically and propagate resulting states.",
+          "Validate: Audit boundary cases against exact rule predicates.",
+          "Finalize: Emit final decisions and supporting evidence links."
+        ]
+      },
+      "expected_artifacts": [
+        {
+          "role": "evidence",
+          "description": "Primary and corroborating records plus deterministic rules."
+        },
+        {
+          "role": "intermediate",
+          "description": "Per-entity adjudication trace."
+        },
+        {
+          "role": "final",
+          "description": "Final decisions and propagated downstream updates."
+        }
+      ],
+      "how_to_verify": "1) Assert exact decisions on conflicting and boundary entities. 2) Reject outputs matching naive status-flag pass-through.",
+      "anti_shortcut": "Reject solutions that auto-approve everything marked verified or reject everything with warnings.",
+      "prompt_rule": {
+        "mention": [
+          "The adjudication goal, evidence directories, and output schema."
+        ],
+        "hide": [
+          "Which specific entities are contradictory or ineligible."
+        ]
+      },
+      "concrete_example": {
+        "naive_baseline": "Approve all claims where status == 'verified'.",
+        "with_operator": "One verified record fails the effective-date rule; another has a mismatching field resolved by an audit log.",
+        "why_solvers_struggle": "Agents rely on surface metadata fields instead of verifying predicates across sources."
+      }
+    },
+    {
+      "id": "proxy_metric_divergence_audit",
+      "name": "Proxy vs. Coverage Check",
+      "category": "evolution_agent",
+      "tier": "stage2_evolution",
+      "source_family": "method_upgrades",
+      "horizon_axes": [
+        "method_upgrades"
+      ],
+      "interaction_dependency": "instance_adaptation",
+      "summary": "Expose a fast local proxy metric that rewards narrow/shortcut solutions while grading on a held-out coverage or generalization metric, requiring diagnostic verification before finalizing.",
+      "why_it_adds_difficulty": "Stops early self-stop on gamed proxies (single-view fit, narrow splits, uncompressed scores) by requiring structural diagnostics against the true objective.",
+      "when_to_use": "Optimization, reconstruction, modeling, or search tasks with a local smoke/proxy check and held-out evaluation.",
+      "when_not_to_use": "Exact deterministic tasks where local checks already equal the full verifier.",
+      "target_shortcuts_broken": [
+        "Optimizing only a single-view or narrow-subset proxy score",
+        "Early termination after schema/smoke checks pass",
+        "Keeping regressive late edits that hurt held-out coverage"
+      ],
+      "evidence_sources": [
+        "Local smoke/proxy evaluator and multi-slice/held-out dev fixtures",
+        "Specs describing coverage, generalization, or invariance requirements"
+      ],
+      "how_to_build": {
+        "environment_setup": "Provide a local check that can be satisfied by a degenerate/narrow solution, plus multi-slice validation data in tests/ revealing coverage gaps.",
+        "solution_steps": [
+          "Inspect: Check where local proxy scores diverge from slice/leave-one-out diagnostics.",
+          "Derive: Redesign the objective/method to optimize true coverage and generalization.",
+          "Execute: Run ablations, revert regressions, and retain the best verified candidate.",
+          "Validate: Confirm performance across all slices/perturbations, not just the proxy.",
+          "Finalize: Package the verified best-so-far deliverable."
+        ]
+      },
+      "expected_artifacts": [
+        {
+          "role": "evidence",
+          "description": "Proxy checker and multi-slice validation fixtures."
+        },
+        {
+          "role": "intermediate",
+          "description": "Diagnostic/ablation comparison across candidates."
+        },
+        {
+          "role": "final",
+          "description": "Final deliverable clearing held-out coverage thresholds."
+        }
+      ],
+      "how_to_verify": "1) Evaluate final deliverable on held-out/coverage-aware verifier metrics. 2) Confirm degenerate proxy-only solutions fail.",
+      "anti_shortcut": "Reject hardcoded outputs for dev slices or submissions that drop coverage constraints to inflate proxy metrics.",
+      "prompt_rule": {
+        "mention": [
+          "The target objective, coverage/generalization expectations, and deliverable contract."
+        ],
+        "hide": [
+          "Exact held-out slices or hidden verifier weights."
+        ]
+      },
+      "concrete_example": {
+        "naive_baseline": "Fit a model/solver until local validation score exceeds 0.90 and stop.",
+        "with_operator": "Local proxy rewards agreement with one reference slice; held-out verifier penalizes missing coverage across remaining slices.",
+        "why_solvers_struggle": "Agents treat high proxy scores as proof of completion and stop before running coverage diagnostics."
+      }
+    },
+    {
+      "id": "atomic_disruption_rewiring",
+      "name": "Mid-Plan Resource Outage",
+      "category": "evolution_agent",
+      "tier": "stage2_evolution",
+      "source_family": "broader_roles_and_state_preservation",
+      "horizon_axes": [
+        "broader_roles",
+        "state_preservation"
+      ],
+      "interaction_dependency": "action_feedback",
+      "summary": "Introduce a mid-plan resource or component outage with transfer/teardown buffers, requiring an atomic multi-item rewire while preserving untouched baseline commitments.",
+      "why_it_adds_difficulty": "Prevents piecemeal patches that fix one item while breaking adjacent schedules, capacities, or untouched commitments.",
+      "when_to_use": "Scheduling, routing, allocation, or multi-service orchestration tasks with an established baseline plan.",
+      "when_not_to_use": "Independent per-item tasks with no shared capacity or coupling.",
+      "target_shortcuts_broken": [
+        "Patching a single failed slot while ignoring buffer/handoff collisions",
+        "Recomputing untouched baseline commitments from scratch",
+        "Submitting partial/non-atomic updates"
+      ],
+      "evidence_sources": [
+        "Existing baseline plan/schedule, capacity/buffer rules, and outage notice",
+        "Independent feasibility/conflict checker"
+      ],
+      "how_to_build": {
+        "environment_setup": "Seed a valid baseline plan plus an outage/buffer constraint that triggers cascading conflicts across at least two dependent items.",
+        "solution_steps": [
+          "Inspect: Identify affected items, buffers, and untouched baseline commitments.",
+          "Derive: Compute a joint re-assignment respecting all capacity and transition buffers.",
+          "Execute: Commit the updated plan atomically without altering preserved baseline items.",
+          "Validate: Run full constraint and buffer checks across the entire horizon.",
+          "Finalize: Export the atomic recovery plan."
+        ]
+      },
+      "expected_artifacts": [
+        {
+          "role": "evidence",
+          "description": "Baseline plan, outage notice, and buffer constraints."
+        },
+        {
+          "role": "intermediate",
+          "description": "Conflict/buffer resolution check output."
+        },
+        {
+          "role": "final",
+          "description": "Atomic feasible plan with untouched baseline commitments preserved."
+        }
+      ],
+      "how_to_verify": "1) Assert zero constraint/buffer violations. 2) Assert untouched baseline commitments remain unchanged. 3) Reject partial/inconsistent plans.",
+      "anti_shortcut": "Reject plans that drop required items to resolve conflicts or mutate locked baseline sections.",
+      "prompt_rule": {
+        "mention": [
+          "The recovery goal, baseline/outage files, preserved commitments, and output format."
+        ],
+        "hide": [
+          "Exact conflict-free re-routing or solver choice."
+        ]
+      },
+      "concrete_example": {
+        "naive_baseline": "Move one cancelled slot to the next open time.",
+        "with_operator": "Venue closure plus teardown/transfer buffers cascades into two other slots; only a joint atomic rewire satisfies all constraints.",
+        "why_solvers_struggle": "Agents fix local conflicts greedily and introduce downstream overlap or buffer violations."
+      }
+    }
+  ]
+}

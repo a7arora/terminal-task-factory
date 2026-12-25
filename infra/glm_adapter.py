@@ -4,6 +4,8 @@ from __future__ import annotations
 import json
 import os
 import time
+import uuid
+from datetime import datetime, timezone
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -21,6 +23,7 @@ from .glm_pricing import (
     openai_cached_input_tokens,
 )
 from .model_output_logging import record_openai_output
+from .trace_viewer import render_safely
 
 MODEL_ID = GLM_MODEL_ID
 API_URL = "https://api.z.ai/api/paas/v4/chat/completions"
@@ -102,6 +105,13 @@ class GLMToolAgent:
         self.transcript: list[dict[str, Any]] = []
 
     def _request(self, payload: dict[str, Any], remaining: float) -> dict[str, Any]:
+        request_id = str(uuid.uuid4())
+        started_at_utc = datetime.now(timezone.utc).isoformat()
+        started = time.monotonic()
+        status = None
+        response_data = None
+        response_bytes = bytearray()
+        error = None
         request = urllib.request.Request(
             self.api_url,
             data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
@@ -115,12 +125,62 @@ class GLMToolAgent:
         timeout = max(1, min(900, int(remaining)))
         try:
             with urllib.request.urlopen(request, timeout=timeout) as response:
-                return json.loads(response.read().decode("utf-8"))
+                status = getattr(response, "status", None)
+                while True:
+                    chunk = response.read(8192)
+                    if not chunk:
+                        break
+                    response_bytes.extend(chunk)
+                response_data = json.loads(response_bytes.decode("utf-8"))
+                return response_data
         except urllib.error.HTTPError as exc:
-            detail = exc.read().decode("utf-8", errors="replace")[-4000:]
+            status = exc.code
+            error_body = exc.read()
+            response_bytes.extend(error_body)
+            detail = error_body.decode("utf-8", errors="replace")[-4000:]
+            error = f"{type(exc).__name__}: GLM API returned HTTP {exc.code}: {detail}"
             raise RuntimeError(f"GLM API returned HTTP {exc.code}: {detail}") from exc
         except urllib.error.URLError as exc:
+            error = f"{type(exc).__name__}: {exc.reason}"
             raise RuntimeError(f"GLM API request failed: {exc.reason}") from exc
+        except Exception as exc:
+            error = f"{type(exc).__name__}: {exc}"
+            raise
+        finally:
+            choices = (response_data or {}).get("choices") or []
+            choice = choices[0] if choices and isinstance(choices[0], dict) else {}
+            message = choice.get("message") or {}
+            if not isinstance(message, dict):
+                message = {}
+            reasoning = message.get("reasoning_content", "")
+            content = message.get("content", "")
+            if isinstance(content, list):
+                content = "\n".join(str(item.get("text", "")) for item in content if isinstance(item, dict))
+            record = {
+                "request_id": request_id,
+                "request_number": self.api_turns + 1,
+                "attempt": 1,
+                "started_at_utc": started_at_utc,
+                "ended_at_utc": datetime.now(timezone.utc).isoformat(),
+                "duration_s": round(time.monotonic() - started, 6),
+                "http_status": status,
+                "is_streaming": False,
+                "request": payload,
+                "content_block_types": (["reasoning"] if reasoning else []) + (["text"] if content else []) + (["tool_use"] if message.get("tool_calls") else []),
+                "thinking_text": reasoning,
+                "output_text": content,
+                "tool_calls": message.get("tool_calls") or [],
+                "stop_reason": choice.get("finish_reason"),
+                "received_message_stop": response_data is not None,
+                "stream_error": error,
+                "final_usage": (response_data or {}).get("usage"),
+                "raw_usage_events": [((response_data or {}).get("usage"))] if (response_data or {}).get("usage") else [],
+                "partial_response_bytes": response_bytes.decode("utf-8", "replace") if error and response_bytes else None,
+            }
+            self.output_dir.mkdir(parents=True, exist_ok=True)
+            with (self.output_dir / "model-wire-trace.jsonl").open("a", encoding="utf-8") as stream:
+                stream.write(json.dumps(record, ensure_ascii=False, default=str) + "\n")
+                stream.flush()
 
     def _record_tool(self, name: str, arguments: dict[str, Any], result: dict[str, Any]) -> None:
         self.transcript.append({"type": "tool", "name": name, "arguments": arguments, "result": result})
@@ -144,8 +204,11 @@ class GLMToolAgent:
                 "sandbox_stop": self.sandbox.session_stop,
                 "transcript": str((self.output_dir / "tool-transcript.json").resolve()),
             }
+        finally:
+            render_safely(self.output_dir / "model-wire-trace.jsonl")
         result["sandbox"] = self.sandbox.session_info
         result["sandbox_stop"] = self.sandbox.session_stop
+        result["model_wire_trace"] = str((self.output_dir / "model-wire-trace.jsonl").resolve())
         return result
 
     def _run(self, system_prompt: str, user_prompt: str, started: float) -> dict[str, Any]:
@@ -206,6 +269,7 @@ class GLMToolAgent:
                     call_index=self.api_turns, message=message, usage=usage,
                     path=self.output_dir / "model-outputs.jsonl",
                     source="zai_chat_completions_api",
+                    stop_reason=choices[0].get("finish_reason"),
                 )
                 assistant_message = {"role": "assistant", "content": message.get("content")}
                 if message.get("reasoning_content") is not None:
@@ -322,4 +386,5 @@ class GLMToolAgent:
             "sandbox_stop": None,
             "transcript": str((self.output_dir / "tool-transcript.json").resolve()),
             "model_outputs_transcript": str((self.output_dir / "model-outputs.jsonl").resolve()),
+            "model_wire_trace": str((self.output_dir / "model-wire-trace.jsonl").resolve()),
         }

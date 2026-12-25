@@ -1,0 +1,120 @@
+{
+  "decision": "revise",
+  "findings": [
+    {
+      "severity": "minor",
+      "location": "/dependency_graph/nodes/0/evidence (s_map)",
+      "issue": "s_map's evidence lists the shipped stale STEP exports as corroborating evidence for the interference signature, while the fixed solver_must_derive item 1 states both acceptance failures are invisible in the stale shipped STEP files and only the executed pair/angle pattern localizes them; as written the graph overstates what static exports can show and undercuts the boundary rationale.",
+      "action": "Rephrase s_map evidence so acceptance_check.py/envelope.py over freshly built geometry is the signature source, the repo tests corroborate the regression, and the stale exports are orientation/baseline only."
+    },
+    {
+      "severity": "minor",
+      "location": "/dependency_graph/edges/1/shortcut_check and /dependency_graph/edges/2/shortcut_check",
+      "issue": "The audit surfaced non-sweep localization routes the graph does not record: a geometric diff against a stale pre-refactor disc export (presence unconfirmed among the four oversized files omitted from Stage E) can show a profile shape delta, and the intended hole-circle offset can in principle be measured from stale exports; the current shortcut checks cover only code reading and single-pose checks.",
+      "action": "Augment both s_map shortcut checks and depth_rationale to record the stale-kit and recall routes and why they do not defeat the edges: per-part export frames, the code's rotation convention, the default-config-only kit, and held-out generalization still force numeric verification and parametric re-derivation."
+    }
+  ],
+  "restart_feedback": null,
+  "dependency_audit": [
+    {
+      "from": "s_map",
+      "to": "origin",
+      "verdict": "supported",
+      "evidence": "acceptance_check.py (planned solver-visible harness) builds the default configuration from the current sources into a temp dir and prints the deterministic per-pair/per-angle violation table, and the seeded refactor commits are readable in /app's git history; solver_is_told also names the tolerancing refactor as the suspected origin. The signature is what tells the solver which behaviors must be preserved when separating the refactor's valid changes (config plumbing, multi-disc support, window definitions) from the breaking ones.",
+      "shortcut": "A solver could attribute by reading the seeded diffs alone since the disclosure already names the refactor; the graph's shortcut_check records this and the map remains required to know what 'broken' means — the failure pattern itself still only comes from executing the sweep."
+    },
+    {
+      "from": "s_map",
+      "to": "profile",
+      "verdict": "revised",
+      "evidence": "The harness table shows the cycloid-disc vs needle-roller pair violating interference/minimum-clearance while unrelated fits stay clean; docs/design-tolerances.md defines the windows, cycloid_step.py (cycloid_profile, profile_undercuts) and tolerancing.py's cycloid_clearance re-plumbing (seed S1) plus the git diff supply the candidate terms the window pattern discriminates. shortcut_check revised to record the stale-kit diff route the audit surfaced.",
+      "shortcut": "Code reading surfaces several plausible clearance constants, and diffing a stale pre-refactor disc export (if the shipped kit contains one — unconfirmed, see open_risks) could show a shape delta; neither names the responsible expression in the repo's parameter flow nor generalizes, and the uniform-shrink fix is rejected by the engagement window, so the executed sweep remains the discriminator."
+    },
+    {
+      "from": "s_map",
+      "to": "holes",
+      "verdict": "revised",
+      "evidence": "The harness's pair/angle table shows the output-roller vs disc-hole fit clean at the zero pose and violating away from it — observable only by executing the full-cycle sweep, since no single pose or static artifact shows it; gearbox.py's seeded-untouched placement exposes the orbit/rotation convention the derivation must use, and cycloid_step.py output_holes / output_step.py carry the expressions that must be reconciled. shortcut_check revised to record the recall and stale-kit measurement routes.",
+      "shortcut": "An expert may recall the public eccentricity-offset rule or measure the intended offset from stale pre-refactor exports, skipping the sweep for the diagnosis itself; per-part export frames, the code's own rotation convention, and held-out configurations still force numeric verification over the cycle and a parametric implementation, so the sweep keeps its role as the observable that localizes and verifies."
+    },
+    {
+      "from": "origin",
+      "to": "fix",
+      "verdict": "supported",
+      "evidence": "Git log/diff of the seeded commits in /app shows the refactor's intent; core_challenge and grader held_out_configs define what the repair must preserve — config flow, multi-disc behavior, documented windows, and the S3 capability held-out configuration 2 requires — so the fix reconciles the regression rather than discarding valid changes.",
+      "shortcut": "A from-scratch rewrite of the affected relations is a legal alternative and is recorded in the graph; it must still re-derive the same relations and windows and retains S3's capability only if the interwoven seed's essential code is re-expressed, so history is never a mandatory detour."
+    },
+    {
+      "from": "profile",
+      "to": "fix",
+      "verdict": "supported",
+      "evidence": "The corrected relation must land as a config-derived expression in the profile construction (cycloid_step.py/tolerancing.py); docs/design-tolerances.md's min/max engagement window and the grader's clearance_windows check reject a uniform shrink, and held-out rebuilds catch default-dimension hardcoding.",
+      "shortcut": "Shrink-the-disc passes interference but violates the documented engagement minimum; over-loosened geometry fails the same window's upper bound, so the documented window evidence is sufficient to keep the relation honest without further disclosure."
+    },
+    {
+      "from": "holes",
+      "to": "fix",
+      "verdict": "supported",
+      "evidence": "The derived offset must be implemented on the correct expression (cycloid_step.py output_holes or output_step.py — the author finalizes placement against the pinned code per environment_plan) with the rotation convention visible in gearbox.py's untouched placement; the mid-cycle sweep and hidden configs expose a wrong sign, wrong radius, or hardcoding.",
+      "shortcut": "Recalling the rule from public cycloidal-drive lore is not sufficient — a wrong base radius or sign still fails the mid-cycle sweep — and the held-out rebuilds re-expose any default-configuration hardcoding."
+    },
+    {
+      "from": "fix",
+      "to": "verify",
+      "verdict": "supported",
+      "evidence": "acceptance_check.py (default and --config JSON modes) rebuilds fresh geometry into a temp dir and re-sweeps the full cycle, and the repo tests re-run on the repaired sources; environment_plan requires the harness to judge the same geometry state the grader checks by building through the export-time fit entry point.",
+      "shortcut": "The stale shipped exports do not reflect repaired sources, and sequentially patched fixes that each pass a spot check can still collide or leave the windows when rebuilt together; the verifier rebuilds from sources, so co-validation through regeneration is necessary."
+    },
+    {
+      "from": "verify",
+      "to": "deliverable",
+      "verdict": "supported",
+      "evidence": "solver_instructions and expected_deliverable require the regenerated default-config kit under steps/gearbox/; grader clean_rebuild_default, export_consistency, and part_completeness check the produced kit against the final sources, so the deliverable is the checked rebuilt state.",
+      "shortcut": "Passing the visible harness without regenerating and exporting the part kit leaves the deliverable incomplete and fails the artifacts/rebuild-consistency checks."
+    }
+  ],
+  "edits": [
+    {
+      "op": "replace",
+      "path": "/dependency_graph/nodes/0/evidence",
+      "value": "Acceptance harness (acceptance_check.py) wrapping the in-repo full-turn clearance checker (part_generation_fcns/envelope.py), run over freshly built current-generator output — the executed sweep is the sole source of the pair/angle failure pattern; the repo's tests corroborate the regression. The stale shipped STEP exports are orientation/baseline only: both acceptance failures are invisible in them, so they cannot corroborate the signature.",
+      "reason": "Align s_map evidence with the fixed solver_must_derive item 1, which states both failures are invisible in the stale shipped STEP files; stale exports cannot corroborate the pair/angle signature."
+    },
+    {
+      "op": "replace",
+      "path": "/dependency_graph/edges/1/shortcut_check",
+      "value": "Pure code reading surfaces several plausible clearance constants, and a geometric diff against a stale pre-refactor disc export (if the shipped kit contains one) could show a shape delta; neither identifies the responsible term in the repo's parameter flow, and only the executed sweep shows which expression actually produces contact and how the pattern differs from the output pair's kinematic failure",
+      "reason": "Record the stale-kit geometric-diff route the audit surfaced; it shows a shape delta at most and does not identify the responsible term, so the executed sweep stays the discriminator."
+    },
+    {
+      "op": "replace",
+      "path": "/dependency_graph/edges/2/shortcut_check",
+      "value": "A single-pose collision check or static reasoning misses it, and the hole-circle expression looks plausible in isolation; recalling the public offset rule or measuring the intended offset from the stale pre-refactor exports may suggest the relation, but per-part export frames, the code's own rotation convention, and held-out configurations still force numeric verification over the cycle and a parametric implementation",
+      "reason": "Record the recall and stale-kit measurement routes the audit surfaced; they do not defeat the edge because generalization still requires sweep verification and a parametric implementation."
+    },
+    {
+      "op": "replace",
+      "path": "/dependency_graph/depth_rationale",
+      "value": "Longest necessary path: s_map -> holes -> fix -> verify -> deliverable (5 nodes). Branching: s_map feeds two independent diagnoses (profile via the angular collision window; holes via the clean-at-zero/mid-cycle-colliding pattern) plus origin attribution; all three merge at fix, where the two geometric repairs materially constrain each other (clearance corrections shift the disc profile the hole compensation must satisfy) and the config-coupling audit forces re-expression rather than constants. verify then rebuilds and re-sweeps fresh geometry. Main uncertainties to verify with the actual workspace: whether envelope.py exposes pair/angle-level output at the fidelity the s_map node assumes, and the strength of the history shortcut — the pre-seed clean modules remain recoverable from the shipped git history, so a surgical checkout of the defect modules would restore healthy geometry while keeping later commits unless the seed is interwoven as environment_plan requires; the author demonstrates the partial-restore mutation fails held-out configuration 2, and Stage I measures whether history-based repair still undercuts the sweep-then-derive route. The seeded diffs must additionally not state the correct relations in reconstructible form, including as deleted lines. A third non-sweep route — measuring shape deltas or fit offsets in the stale pre-refactor kit — is recorded in the s_map shortcut checks; per-part export frames and the default-config-only kit still force the parametric re-derivation that held-out configurations grade.",
+      "reason": "Keep the depth rationale aligned with the audit by recording the stale-kit localization route alongside the existing history-shortcut uncertainty."
+    }
+  ],
+  "changes": [
+    {
+      "location": "dependency_graph",
+      "reason": "Align s_map evidence with the fixed solver_must_derive item 1, which states both failures are invisible in the stale shipped STEP files; stale exports cannot corroborate the pair/angle signature."
+    },
+    {
+      "location": "dependency_graph",
+      "reason": "Record the stale-kit geometric-diff route the audit surfaced; it shows a shape delta at most and does not identify the responsible term, so the executed sweep stays the discriminator."
+    },
+    {
+      "location": "dependency_graph",
+      "reason": "Record the recall and stale-kit measurement routes the audit surfaced; they do not defeat the edge because generalization still requires sweep verification and a parametric implementation."
+    },
+    {
+      "location": "dependency_graph",
+      "reason": "Keep the depth rationale aligned with the audit by recording the stale-kit localization route alongside the existing history-shortcut uncertainty."
+    }
+  ]
+}

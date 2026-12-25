@@ -1,0 +1,66 @@
+{
+  "ML_Training": {
+    "status": "approved",
+    "reviews": {
+      "spec": [
+        {
+          "decision": "revise",
+          "repair_used": false
+        },
+        {
+          "decision": "revise",
+          "repair_used": false
+        },
+        {
+          "decision": "revise",
+          "repair_used": false
+        }
+      ],
+      "information": [
+        {
+          "decision": "revise",
+          "repair_used": false
+        },
+        {
+          "decision": "approved",
+          "repair_used": false
+        }
+      ]
+    },
+    "elapsed_seconds": 3390.4
+  },
+  "Hardware_CAD": {
+    "status": "review_limit",
+    "reviews": {
+      "spec": [
+        {
+          "decision": "revise",
+          "repair_used": false
+        },
+        {
+          "decision": "revise",
+          "repair_used": false
+        },
+        {
+          "decision": "revise",
+          "repair_used": false
+        }
+      ],
+      "information": [
+        {
+          "decision": "revise",
+          "repair_used": false
+        },
+        {
+          "decision": "revise",
+          "repair_used": false
+        },
+        {
+          "decision": "revise",
+          "repair_used": false
+        }
+      ]
+    },
+    "elapsed_seconds": 3099.8
+  }
+}

@@ -17,6 +17,7 @@ from workflows import PipelineContext, SequenceError, run_sequence
 from workflows.preflight import WorkflowPreflightError, run_full_workflow_preflight
 from workflows.stage_registry import get_stage_registry
 from workflows.batch_policy import BatchExecutionError
+from infra.calibration import configured_calibration_version
 
 
 def _load_continuation_inputs(parser, output: Path, first: str, values: dict[str, object], artifacts: dict[str, Path]) -> None:
@@ -106,6 +107,9 @@ def main() -> None:
     parser.add_argument("--experience-memory", type=Path, help="shared experience-card JSONL file (default: memory/experience_cards.jsonl)")
     parser.add_argument("--hide-artifacts", action="store_true", help="show stage progress without printing idea/spec artifact contents")
     parser.add_argument("--max-topic-draws", type=int, default=2, help="maximum topic draws per requested idea (hard cap: 2)")
+    parser.add_argument("--calibration-version", choices=("v1", "baseline"),
+                        default=configured_calibration_version(),
+                        help="prompt calibration set to inject, or baseline to disable calibration")
     default_mcp_config = project_root / "config" / "github-referencetask-mcp-servers.json"
     parser.add_argument(
         "--mcp-config", type=Path, default=default_mcp_config,

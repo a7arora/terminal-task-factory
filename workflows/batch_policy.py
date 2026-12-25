@@ -11,7 +11,9 @@ class BatchExecutionError(RuntimeError):
         self.failures = failures
         self.stopped_early = stopped_early
         super().__init__(
-            f"candidate batch failed: {len(failures)} candidate(s) failed"
+            (f"candidate batch aborted after infrastructure failure" if stopped_early and any(
+                failure.get("infrastructure_kind") == "runtime_infrastructure" for failure in failures
+            ) else f"candidate batch failed: {len(failures)} candidate(s) failed")
             + ("; stopped early after a shared infrastructure failure" if stopped_early else "")
         )
 
@@ -29,6 +31,9 @@ def _exception_chain(exc: BaseException) -> list[BaseException]:
 
 def infrastructure_failure_kind(exc: BaseException) -> str | None:
     """Return a stable shared-service category, or None for candidate failures."""
+    from infra.setup_diagnostics import InfrastructureError
+    if any(isinstance(item, InfrastructureError) for item in _exception_chain(exc)):
+        return "runtime_infrastructure"
     parts: list[str] = []
     for item in _exception_chain(exc):
         parts.extend((type(item).__name__.lower(), str(item).lower()))

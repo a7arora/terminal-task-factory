@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any, Awaitable, Callable
 from infra.tool_call_logging import append_tool_call_markdown, log_tool_call
 from infra.model_output_logging import record_anthropic_output
+from infra.validation_diagnostics import wire_stop_reason
 
 from .glm_accounting_proxy import GLMAccountingProxy, GLMUsageMeter
 from .agent_timer import AgentTimer
@@ -17,6 +18,11 @@ from infra.backends.claude.provider_config import (
     GLM_CLAUDE_CODE_MODEL, glm_claude_code_env, glm_upstream_config,
 )
 from infra.pipeline_limits import agent_limits, warning_threshold_fraction
+from infra.benchmark_paper_reader import (
+    PAPER_AGENT_INSTRUCTION,
+    paper_tool_definition,
+    read_benchmark_paper_section,
+)
 
 _REVIEW_LIMITS = agent_limits("C", "idea_review")
 REVIEW_COST_LIMIT_USD = _REVIEW_LIMITS["cost_limit_usd"]
@@ -49,8 +55,14 @@ class BoundedAuthoringAgent:
                  mcp_server_name: str = "taskforge_authoring",
                  urgent_after_cost_usd: float | None = None,
                  urgent_after_seconds: int | None = None,
-                 progress: Callable[[dict[str, Any]], None] | None = None):
+                 progress: Callable[[dict[str, Any]], None] | None = None,
+                 include_benchmark_paper: bool = True,
+                 resume_session_id: str | None = None, working_directory: Path | None = None,
+                 confinement: dict[str, Any] | None = None):
         self.output_dir = output_dir
+        self.resume_session_id = resume_session_id
+        self.working_directory = working_directory or output_dir
+        self.confinement = confinement or {}
         self.phase = phase
         self.max_cost_usd = max_cost_usd
         self.timeout_seconds = timeout_seconds
@@ -66,6 +78,7 @@ class BoundedAuthoringAgent:
         self.warning_after_seconds = timeout_seconds * warning_threshold_fraction() if timeout_seconds is not None else None
         self.warning_reasons_sent: set[str] = set()
         self.progress = progress
+        self.include_benchmark_paper = include_benchmark_paper
         self.agent_timer = AgentTimer()
         self.started = self.agent_timer.started_at
         self.deadline = self.started + timeout_seconds if timeout_seconds is not None else None
@@ -109,7 +122,12 @@ class BoundedAuthoringAgent:
         upstream, api_key = glm_upstream_config()
         sdk_tools = []
         names = []
-        for definition in tools:
+        tool_definitions = list(tools)
+        if self.include_benchmark_paper and not any(
+            str(item.get("name")) == "read_benchmark_paper_section" for item in tool_definitions
+        ):
+            tool_definitions.append(paper_tool_definition())
+        for definition in tool_definitions:
             name, description = str(definition["name"]), str(definition.get("description", ""))
             schema = definition.get("input_schema") or {"type": "object", "properties": {}}
             names.append(name)
@@ -122,9 +140,13 @@ class BoundedAuthoringAgent:
                 if trace_callback is not None:
                     initial_server = (
                         "experience_memory" if tool_name in {
-                            "list_experience_card_previews", "search_experience_cards", "get_experience_card"
+                            "get_transferable_lessons", "get_random_transferable_lessons"
                         } else self.mcp_server_name
                     )
+                    if tool_name in {"list_operators", "get_operator"}:
+                        initial_server = "local_operators"
+                    if tool_name == "read_benchmark_paper_section":
+                        initial_server = "benchmark_paper"
                     trace_callback({"event": "tool_call_started", "server": initial_server,
                                     "tool": tool_name, "input": args,
                                     "call_number": len(self.tool_calls)})
@@ -146,7 +168,16 @@ class BoundedAuthoringAgent:
                                         "blocked_by_budget_cutoff": True})
                     return {"content": [{"type": "text", "text": message}], "isError": True}
                 try:
-                    output, metadata = await handler(tool_name, args)
+                    if tool_name == "read_benchmark_paper_section":
+                        output = json.dumps(
+                            read_benchmark_paper_section(
+                                args.get("doc_id"), args.get("section_id"),
+                            ),
+                            ensure_ascii=False,
+                        )
+                        metadata = {"server": "benchmark_paper", "tool": tool_name}
+                    else:
+                        output, metadata = await handler(tool_name, args)
                     call.update(metadata)
                     call["output"] = output
                     server_name = str(metadata.get("server") or "MCP")
@@ -212,6 +243,9 @@ class BoundedAuthoringAgent:
         assistant_text = ""
         result_data: dict[str, Any] = {}
         model_turn = 0
+        response_stop_reason = None
+        response_model_turn = None
+        response_text_block = ""
         with GLMAccountingProxy(
             upstream, api_key, self.meter,
             request_deadline_seconds=self.timeout_seconds,
@@ -225,11 +259,17 @@ class BoundedAuthoringAgent:
             warning_time_limit_seconds=self.timeout_seconds,
             warning_reasons_sent=self.warning_reasons_sent,
             reasoning_effort=self.reasoning_effort,
+            trace_path=self.output_dir / "model-wire-trace.jsonl",
         ) as proxy:
             spec = AgentSpec(
-                role_instructions=system,
+                role_instructions=(
+                    f"{system}\n\n{PAPER_AGENT_INSTRUCTION}"
+                    if self.include_benchmark_paper else system
+                ),
                 model=GLM_CLAUDE_CODE_MODEL,
-                working_directory=self.output_dir,
+                working_directory=self.working_directory,
+                extra_options={"resume": self.resume_session_id} if self.resume_session_id else {},
+                confinement=self.confinement,
                 mcp_servers={self.mcp_server_name: server},
                 allowed_tools=tuple(f"mcp__{self.mcp_server_name}__{name}" for name in names),
                 permission_mode="dontAsk", setting_sources=(), strict_mcp_config=True,
@@ -241,7 +281,7 @@ class BoundedAuthoringAgent:
             )
 
             async def drive() -> None:
-                nonlocal result_text, assistant_text, result_data, model_turn
+                nonlocal result_text, assistant_text, result_data, model_turn, response_stop_reason, response_model_turn, response_text_block
                 async with ClaudeConversation(spec) as client:
                     await client.send(prompt)
                     async for message in client.receive():
@@ -249,11 +289,16 @@ class BoundedAuthoringAgent:
                             model_turn += 1
                             blocks = list(message.blocks)
                             block_types = [str(block.get("type", "unknown")) for block in blocks]
+                            if any(block.get("type") == "text" and block.get("text") for block in blocks):
+                                response_stop_reason = message.data.get("stop_reason")
+                                response_model_turn = model_turn
+                                response_text_block = "".join(block.get("text", "") for block in blocks if block.get("type") == "text")
                             usage = message.data.get("usage") or {}
                             model_output = record_anthropic_output(
                                 model=GLM_CLAUDE_CODE_MODEL, stage=self.phase,
                                 call_index=model_turn,
-                                response={"content": blocks, "usage": usage},
+                                response={"content": blocks, "usage": usage,
+                                          "stop_reason": message.data.get("stop_reason")},
                                 path=self.output_dir / "model-outputs.jsonl",
                                 source="claude_agent_sdk_assistant_message",
                             )
@@ -270,7 +315,7 @@ class BoundedAuthoringAgent:
                                     "usage": {
                                         "input_tokens": usage.get("input_tokens", 0) if isinstance(usage, dict) else 0,
                                         "output_tokens": usage.get("output_tokens", 0) if isinstance(usage, dict) else 0,
-                                        "stop_reason": None,
+                                        "stop_reason": message.data.get("stop_reason"),
                                     },
                                 })
                             for block in message.blocks:
@@ -279,7 +324,7 @@ class BoundedAuthoringAgent:
                         elif message.kind == "result":
                             result_text = message.data.get("result") or assistant_text
                             result_data = {key: message.data.get(key) for key in
-                                           ("session_id", "num_turns", "usage", "model_usage", "is_error", "errors")}
+                                           ("session_id", "num_turns", "usage", "model_usage", "is_error", "errors", "terminal_reason")}
                             if result_data.get("is_error"):
                                 raise RuntimeError(str(result_data.get("errors") or f"{self.phase} agent failed"))
 
@@ -295,16 +340,26 @@ class BoundedAuthoringAgent:
                     result_text = assistant_text = ""
                     result_data = None
                     model_turn = 0
+                    response_stop_reason = response_model_turn = None
+                    response_text_block = ""
                     continue
                 if not proxy.consume_agent_restart_request():
                     break
                 result_text = assistant_text = ""
                 result_data = None
                 model_turn = 0
+                response_stop_reason = response_model_turn = None
+                response_text_block = ""
         self.warning_events.extend(proxy.warning_events)
+        if response_stop_reason is None:
+            response_stop_reason = wire_stop_reason(self.output_dir / "model-wire-trace.jsonl", response_text_block)
         return {
             "text": result_text,
+            "response_stop_reason": response_stop_reason,
+            "response_model_turn": response_model_turn,
             "agent_result": result_data,
+            "session_id": (result_data or {}).get("session_id"),
+            "session_working_directory": str(self.working_directory.resolve()),
             "model": GLM_CLAUDE_CODE_MODEL,
             "harness": "claude-agent-sdk",
             "elapsed_seconds": round(self.agent_timer.elapsed_seconds(), 3),
@@ -312,6 +367,7 @@ class BoundedAuthoringAgent:
             "max_cost_usd": self.max_cost_usd,
             "glm_accounting": self.meter.status(),
             "model_outputs_transcript": str((self.output_dir / "model-outputs.jsonl").resolve()),
+            "model_wire_trace": str((self.output_dir / "model-wire-trace.jsonl").resolve()),
             "tool_calls": list(self.tool_calls),
             "proxy_rate_limit_events": list(proxy.rate_limit_events),
             "proxy_upstream_retry_events": list(proxy.upstream_retry_events),

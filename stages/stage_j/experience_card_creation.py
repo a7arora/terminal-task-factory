@@ -54,22 +54,6 @@ def run_experience_card_creation(
         subcategory = manifest.get("subcategory") if isinstance(manifest.get("subcategory"), str) else None
 
         def validate_proposal(proposal: dict[str, Any]) -> dict[str, Any]:
-            references = list(proposal.get("evidence", []))
-            for causal in proposal.get("pipeline_causal_analysis", []):
-                if isinstance(causal, dict):
-                    references.extend({"artifact": path} for path in causal.get("evidence_artifacts", []))
-            for reference in references:
-                relative = Path(str(reference.get("artifact", "")))
-                if relative.is_absolute() or ".." in relative.parts or not relative.parts:
-                    raise ValueError("experience-card evidence path must be relative to the candidate run")
-                target = run_root.joinpath(relative)
-                resolved = target.resolve()
-                if resolved != run_root and run_root not in resolved.parents:
-                    raise ValueError("experience-card evidence path escapes the candidate run")
-                if any(part.is_symlink() for part in [target, *target.parents] if part != run_root):
-                    raise ValueError("experience-card evidence cannot reference symlinked artifacts")
-                if not resolved.is_file():
-                    raise ValueError(f"experience-card evidence artifact does not exist: {relative.as_posix()}")
             canonical_card(
                 proposal, run_id=str(output_dir), task_id=task_id, task_title=task_title,
                 outcome=outcome, difficulty=report.get("difficulty"), category=category,
@@ -78,7 +62,7 @@ def run_experience_card_creation(
             return proposal
 
         distillation = ExperienceCardAgent(
-            agent_output, stage_i_output.parent, experience_memory_path,
+            agent_output, stage_i_output.parent, excluded_memory_path=memory_file,
             max_cost_usd=limits["cost_limit_usd"], timeout_seconds=limits["time_limit_seconds"],
             proposal_validator=validate_proposal,
             progress=progress,
@@ -89,23 +73,6 @@ def run_experience_card_creation(
         )}
         if distillation.get("status") == "completed" and isinstance(distillation.get("proposal"), dict):
             proposal = distillation["proposal"]
-            run_root = stage_i_output.parent.resolve()
-            references = list(proposal.get("evidence", []))
-            for causal in proposal.get("pipeline_causal_analysis", []):
-                if isinstance(causal, dict):
-                    references.extend({"artifact": path} for path in causal.get("evidence_artifacts", []))
-            for reference in references:
-                relative = Path(str(reference.get("artifact", "")))
-                if relative.is_absolute() or ".." in relative.parts or not relative.parts:
-                    raise ValueError("experience-card evidence path must be relative to the candidate run")
-                target = run_root.joinpath(relative)
-                resolved = target.resolve()
-                if resolved != run_root and run_root not in resolved.parents:
-                    raise ValueError("experience-card evidence path escapes the candidate run")
-                if any(part.is_symlink() for part in [target, *target.parents] if part != run_root):
-                    raise ValueError("experience-card evidence cannot reference symlinked artifacts")
-                if not resolved.is_file():
-                    raise ValueError(f"experience-card evidence artifact does not exist: {relative.as_posix()}")
             card = canonical_card(
                 proposal, run_id=str(output_dir), task_id=task_id,
                 task_title=str(manifest.get("title") or manifest.get("task_title") or task_id),

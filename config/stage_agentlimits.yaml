@@ -4,8 +4,8 @@ warning_threshold_fraction: 0.75
 stages:
   B:
     idea_generation:
-      time_limit_seconds: 1800
-      cost_limit_usd: 0.25
+      time_limit_seconds: 3600
+      cost_limit_usd: 0.50
   C:
     idea_review:
       time_limit_seconds: 1800
@@ -24,23 +24,27 @@ stages:
       cost_limit_usd: 0.50
   G:
     specification_reviewer:
-      time_limit_seconds: 1800
-      cost_limit_usd: 0.25
+      time_limit_seconds: 5400
+      cost_limit_usd: 0.50
   H:
     task_package_generation:
       time_limit_seconds: null
       cost_limit_usd: 1.75
       hard_cost_limit_usd: 1.75
+    h_reviewer:
+      time_limit_seconds: null
+      cost_limit_usd: 0.875
+      retry_additional_cost_usd: [0.15, 0.0]
     validation_repair:
       time_limit_seconds: null
       cost_limit_usd: 0.01
     package_repair:
-      time_limit_seconds: null
+      time_limit_seconds: 3600
       cost_limit_usd: 0.60
   I:
     solver:
-      time_limit_seconds: 3600
-      cost_limit_usd: 1.00
+      time_limit_seconds: 10800
+      cost_limit_usd: 1.50
     judge:
       time_limit_seconds: 2700
       cost_limit_usd: 0.75

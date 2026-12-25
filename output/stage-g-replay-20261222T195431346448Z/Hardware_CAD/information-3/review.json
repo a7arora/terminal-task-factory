@@ -1,0 +1,110 @@
+{
+  "decision": "revise",
+  "findings": [
+    {
+      "severity": "minor",
+      "location": "/dependency_graph/edges/1 (s_map->profile).shortcut_check",
+      "issue": "The recorded shortcut set omits the strongest alternate route: the pinned parent commit's profile-construction code stays readable in the shipped git history, so the seeded diff localizes the changed fit call and the parent code shows the correct clearance form directly, bypassing sweep-based localization.",
+      "action": "Revised the shortcut_check to record the history route beside pure code reading and stale-kit shape diffs and to state the retained constraints (merge into the interwoven module without discarding the capability code, config-derived re-expression, held-out grading); depth_rationale's route enumeration aligned."
+    },
+    {
+      "severity": "minor",
+      "location": "/dependency_graph/edges/2 (s_map->holes).shortcut_check",
+      "issue": "The same understatement applies to the eccentricity compensation: the pinned parent's output-hole code carries the correct relation and the code's rotation convention, so the 'static reasoning misses it' framing understates what a solver can recover from history without executing the sweep.",
+      "action": "Revised the shortcut_check to record lore recall, stale-kit offset measurement, and parent-commit reading as routes that can suggest or supply the relation, leaving the sweep's unique contribution as the kinematic-vs-static failure classification with the interwoven-capability, parametric-re-expression, and held-out constraints retained."
+    }
+  ],
+  "restart_feedback": null,
+  "dependency_audit": [
+    {
+      "from": "s_map",
+      "to": "origin",
+      "verdict": "supported",
+      "evidence": "acceptance_check.py (planned, solver-visible) rebuilds default-config geometry through the fit-applying entry point into a temp directory and prints the per-pair/per-angle violation table, so the failing pairs and angles point attribution at the seeded tolerancing-refactor commits whose diffs touch cycloid_step.py and tolerancing.py; origin then hands fix the separation between breaking changes and preserved capabilities (config plumbing, multi-disc support, window definitions).",
+      "shortcut": "The refactor diff is directly readable and the pinned parent commit stays reachable in the shipped history, so culprit identification by inspection is possible without executing anything; the sweep's residual role on this edge is defining what 'broken' means for the graded geometry and which refactor features the repair must keep working, as the edge's shortcut_check already records."
+    },
+    {
+      "from": "s_map",
+      "to": "profile",
+      "verdict": "revised",
+      "evidence": "The harness's angular window for disc-vs-needle-roller violations discriminates the suspect among confusable clearance-bearing parameters (bearing fits, spacers, bolt holes); cycloid_step.py's cycloid_profile/profile_undercuts, tolerancing.py's cycloid_clearance flow, and the seeded diff then yield the mis-signed or mis-radiused term, and fix implements the corrected config-derived relation at that call site.",
+      "shortcut": "Revised: the shortcut_check now records the strongest bypass beside pure code reading and stale-kit shape diffs — the seeded diff localizes the changed fit call and the pinned parent commit's readable code shows its correct form directly — leaving the sweep's unique contribution as the pair/angle evidence that the contact pattern is this term's failure signature rather than a static-fit symptom, with merging into the interwoven module, config-derived re-expression, and held-out grading as retained constraints."
+    },
+    {
+      "from": "s_map",
+      "to": "holes",
+      "verdict": "revised",
+      "evidence": "The harness's clean-at-zero/colliding-away-from-zero pattern for the output pair (the author-validated seeded signature per open_risks; the holes node's asserted 'offset by the eccentricity' form stays flagged for confirmation against the pinned code) discriminates a kinematic compensation defect from a static fit defect; output_step.py and cycloid_step.py's output_holes then carry the compensation, which fix lands with the code's rotation convention.",
+      "shortcut": "Revised: the shortcut_check now records that lore recall, stale-kit offset measurement, or reading the pinned parent commit's output-hole code can each suggest or supply the relation with the rotation convention riding along, leaving the sweep's unique contribution as the kinematic-vs-static classification; retained constraints are the interwoven capability code barring wholesale restore, parametric re-expression in the repo's parameter flow, and the held-out configurations that grade it."
+    },
+    {
+      "from": "origin",
+      "to": "fix",
+      "verdict": "supported",
+      "evidence": "The seeded commits in /app's git history are the authoritative record of intended behavior; fix must reconcile the two corrected relations with the refactor's preserved capabilities (config plumbing, multi-disc support, documented windows) rather than discard them, per environment_plan's seeding spec and the grader's held_out_configs check that fails the pinned pre-seed tree on configuration 2.",
+      "shortcut": "A from-scratch rewrite of the affected relations is a legal alternative path but must re-derive the same relations and windows; held-out configuration re-tests catch a rewrite that drops the preserved capabilities, so the dependency holds without foreclosing alternative implementations."
+    },
+    {
+      "from": "profile",
+      "to": "fix",
+      "verdict": "supported",
+      "evidence": "The corrected clearance relation lands as a config-derived expression at the profile construction (cycloid_step.py/tolerancing.py call site); docs/design-tolerances.md's engagement min/max windows and the grader's clearance_windows check make the corrected form, not a uniform offset, the only passing shape.",
+      "shortcut": "Uniformly shrinking the disc clears interference but violates the documented minimum-clearance window, and default-config hardcoding fails the held-out rebuilds; both rejections are objective geometry outcomes, so the shortcut is closed without disclosing the relation itself."
+    },
+    {
+      "from": "holes",
+      "to": "fix",
+      "verdict": "supported",
+      "evidence": "The derived eccentricity offset must land on the correct expression (cycloid_step.py output_holes or output_step.py, per the author's code read) with the repo's own rotation convention inside its parameterization; the harness's mid-cycle sweep and the grader's frozen-placement checks reject a wrongly signed or wrongly radiused landing.",
+      "shortcut": "Public lore recall or porting the pinned parent's compensation expression can supply the relation without kinematic derivation; what remains graded is landing it on the right expression and sign in the seeded parameter flow with the interwoven capability retained — the wrong base radius or sign still fails the mid-cycle sweep and the hidden configurations re-expose hardcoding."
+    },
+    {
+      "from": "fix",
+      "to": "verify",
+      "verdict": "supported",
+      "evidence": "Validation requires regenerating the part set through the fit-applying build entry point and re-running acceptance_check.py plus the recorded test set on fresh geometry, because the profile and hole-circle corrections constrain the same disc and independently spot-checked patches can each pass while the combined rebuild violates a window.",
+      "shortcut": "Submitting the shipped stale kit instead of regenerating fails export_consistency whenever a rebuild from the final sources differs; the author measures the reference-repair-versus-stale-kit coincidence during validation and accepts a materially harmless skip rather than adding process checks (open_risks), so the shortcut is bounded by graded geometry outcomes."
+    },
+    {
+      "from": "verify",
+      "to": "deliverable",
+      "verdict": "supported",
+      "evidence": "The deliverable node consumes verify's checked state — repaired sources plus the freshly exported default-config kit under steps/gearbox/ per expected_deliverable and grader_plan.artifacts, with the exact export set confirmed by the author from paths.py and the export call sites before artifacts freeze (open_risks).",
+      "shortcut": "Passing the visible harness without exporting leaves the deliverable incomplete; the grader's clean_rebuild_default and export_consistency checks make the exported kit itself a graded outcome, so the export step cannot be skipped without failing."
+    }
+  ],
+  "edits": [
+    {
+      "op": "replace",
+      "path": "/dependency_graph/edges/1/shortcut_check",
+      "value": "Pure code reading surfaces several plausible clearance constants, a geometric diff against a stale pre-refactor disc export (if the shipped kit contains one) could show a shape delta, and the shipped git history is the stronger route still: the seeded diff localizes the changed fit call and the pinned parent commit's readable code shows its correct form directly. The sweep's unique contribution is the pair/angle evidence that the disc-vs-roller contact pattern is this term's failure signature rather than a static-fit symptom; the retained constraints are merging the correction into the seeded module without discarding the interwoven capability code, keeping it config-derived, and surviving the held-out configurations.",
+      "reason": "Record the strongest alternate route (readable pinned parent commit plus seeded diff) that bypasses sweep-based localization, consistent with the history-shortcut uncertainty already conceded in depth_rationale and open_risks."
+    },
+    {
+      "op": "replace",
+      "path": "/dependency_graph/edges/2/shortcut_check",
+      "value": "A single-pose collision check or static reasoning misses the clean-at-zero/mid-cycle pattern, and the hole-circle expression looks plausible in isolation; recalling the public offset rule, measuring the intended offset from the stale pre-refactor exports, or reading the pinned parent commit's output-hole code (recoverable from the shipped history) can each suggest or even supply the relation, with the rotation convention riding along in the ported code. The sweep's unique contribution is the pair/angle evidence that the output failure is kinematic rather than a static fit; the retained constraints are the interwoven capability code in the same modules (no wholesale restore), the parametric re-expression inside the repo's parameter flow, and the held-out configurations that grade it.",
+      "reason": "Align the holes-diagnosis shortcut record with the conceded history shortcut: the parent commit's parametric compensation code is recoverable, so the record must name that route and the constraints that remain graded instead of implying only lore recall is available."
+    },
+    {
+      "op": "replace",
+      "path": "/dependency_graph/depth_rationale",
+      "value": "Longest necessary path: s_map -> holes -> fix -> verify -> deliverable (5 nodes). Branching: s_map feeds two independent diagnoses (profile via the angular collision window; holes via the clean-at-zero/mid-cycle-colliding pattern) plus origin attribution; all three merge at fix, where the two geometric repairs materially constrain each other (clearance corrections shift the disc profile the hole compensation must satisfy) and the config-coupling audit forces re-expression rather than constants. verify then rebuilds and re-sweeps fresh geometry. Main uncertainties to verify with the actual workspace: whether envelope.py exposes pair/angle-level output at the fidelity the s_map node assumes, and the strength of the history shortcut — the pre-seed clean modules remain recoverable from the shipped git history, so a surgical checkout of the defect modules would restore healthy geometry while keeping later commits unless the seed is interwoven as environment_plan requires; the author demonstrates the partial-restore mutation fails held-out configuration 2, and Stage I measures whether history-based repair still undercuts the sweep-then-derive route. The seeded diffs must additionally not state the correct relations in reconstructible form, including as deleted lines. Non-sweep routes recorded in the s_map shortcut checks: measuring shape deltas or fit offsets in the stale pre-refactor kit (per-part export frames and the default-config-only kit force the parametric re-derivation that held-out configurations grade there), and — made explicit in this review — reading the seeded diff against the pinned parent commit's defect modules, which can supply the correct clearance and compensation forms directly because the parent's parametric code stays readable in the shipped history; for that route the retained constraints are the interwoven capability code in the same modules (no wholesale restore), config-derived re-expression, and held-out grading, consistent with the history-shortcut uncertainty above.",
+      "reason": "One consistency pass: the route enumeration in depth_rationale must match the revised shortcut checks so the history-read route and its retained constraints are stated identically at graph and rationale level."
+    }
+  ],
+  "changes": [
+    {
+      "location": "dependency_graph",
+      "reason": "Record the strongest alternate route (readable pinned parent commit plus seeded diff) that bypasses sweep-based localization, consistent with the history-shortcut uncertainty already conceded in depth_rationale and open_risks."
+    },
+    {
+      "location": "dependency_graph",
+      "reason": "Align the holes-diagnosis shortcut record with the conceded history shortcut: the parent commit's parametric compensation code is recoverable, so the record must name that route and the constraints that remain graded instead of implying only lore recall is available."
+    },
+    {
+      "location": "dependency_graph",
+      "reason": "One consistency pass: the route enumeration in depth_rationale must match the revised shortcut checks so the history-read route and its retained constraints are stated identically at graph and rationale level."
+    }
+  ]
+}

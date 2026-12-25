@@ -1,0 +1,96 @@
+{
+  "decision": "revise",
+  "findings": [
+    {
+      "severity": "major",
+      "location": "/solver_instructions (Workspace/Evidence paragraph, checkpoints/old_full.pt item)",
+      "issue": "The instruction text '(schema reference only — it is not a valid resume source for this experiment)' states the eligibility conclusion that solver_must_derive[3] reserves for the solver: deciding which artifact to trust 'requires checking its embedded run identity and step rather than its format or filename'. This pre-labels old_full.pt as ineligible, contradicting the frozen solver_is_told boundary (which names the artifact neutrally) and violating the conflicting_evidence_adjudication pattern's hide rule that specific ineligible entities are not disclosed.",
+      "action": "Remove the parenthetical from solver_instructions, leaving old_full.pt listed only by path and provenance. The trust decision stays derivable and fair: the checkpoint embeds run_id/config_name/seed/global_step (exp0, seed 7, step 453) that mismatch exp1, the slim-refactor diff and old_full.pt's keys document the schema role, and any resume attempt from it diverges observably from ref_run.log. No other solver-facing text names its eligibility; environment_plan author notes are unaffected."
+    },
+    {
+      "severity": "minor",
+      "location": "/dependency_graph (symptom_map node evidence; repair→equivalence_check edge shortcut_check)",
+      "issue": "Both texts read as if a resumed run log ships with the environment, but environment_plan states 'No post-resume log is shipped anywhere' and resumed-run logs are produced by the solver via the documented CLI from the shipped slim checkpoint. The graph texts are internally inconsistent with the file plan and would mislead the audit trail for edges state_inventory→symptom_map and repair→equivalence_check.",
+      "action": "Reword the symptom_map node evidence to name the shipped anchors (runs/ref_run.log, runs/preempted/train.log) plus the solver-produced probe, and reword the repair→equivalence_check shortcut_check so no nonexistent shipped resumed log is claimed. Node IDs, endpoints, and necessity texts are unchanged, so graph validity and the six-node necessary path are preserved."
+    }
+  ],
+  "restart_feedback": null,
+  "dependency_audit": [
+    {
+      "from": "state_inventory",
+      "to": "symptom_map",
+      "verdict": "supported",
+      "evidence": "Planned files back the source end-to-end: base/base_trainer.py is seeded so _save_checkpoint writes only {model_state_dict, epoch}, runs/preempted/checkpoint-latest.pt carries exactly that key set, checkpoints/old_full.pt exposes the full-format schema, the slim-refactor diff and deleted tests/test_resume_equivalence.py live in the /app git history, and runs/preempted/train.log plus runs/ref_run.log supply the alignment anchor the destination consumes. No single planned file enumerates the five streams, matching the must-derive claim.",
+      "shortcut": "Shipped logs and the README never name omitted state: the stale 'Resume is bit-exact' line records only pre-refactor behavior, and the slim-refactor commit message names only what is kept ('model weights + epoch'), not the needed inventory. Skipping the cross-source inventory leaves the four signatures guessable only by recall, and hidden seed/resume-point/chained variants still fail. Per git_history_diff_forensics, solver-facing text correctly names no commit, and the in-repo breadcrumb (README referencing the deleted test) orients without performing the inventory."
+    },
+    {
+      "from": "state_inventory",
+      "to": "boundary_semantics",
+      "verdict": "supported",
+      "evidence": "Every stream the boundary rules need is visible in planned source: optimizer state in base/base_trainer.py, the global-step-driven warmup-cosine schedule and torch dropout in trainer/trainer.py, the per-epoch seeded shuffle plus process-numpy flip draw in data_loader/data_loaders.py (num_workers=0), and unpersisted mnt_best/not_improved_count plus best-checkpoint selection in base/base_trainer.py — the branch to boundary_semantics is therefore evidence-backed independently of log attribution.",
+      "shortcut": "The generic model+optimizer+scheduler checklist misses mid-epoch sample position, the numpy-vs-torch stream split, and early-stop counters; only this codebase's inventory reveals them. A solver bypassing the inventory cannot state the correct rule set and fails hidden resume-point and early_stop_variant checks."
+    },
+    {
+      "from": "symptom_map",
+      "to": "boundary_semantics",
+      "verdict": "supported",
+      "evidence": "runs/ref_run.log and runs/preempted/train.log agree step-for-step through step 137, isolating the defect to checkpoint/resume, and the documented per-step 'lr=' field plus a solver-produced buggy-resume probe log make each signature independently observable: loss bump at step 138, lr restarting at warmup, post-boundary drift, and a 'best' line emitted despite no improvement. Each signature selects exactly one boundary rule (moments, schedule fast-forward, order/position restore, monitored-best round-trip).",
+      "shortcut": "Without alignment at the resume boundary, drift from a re-seeded sampler is indistinguishable from drift from unrestored dropout/flip RNG; a solver who fixes only the loudest symptom still diverges at hidden resume points and chained resumes. trace_event_correlation fit confirmed: the causal chain is split across golden log, aborted log, slim checkpoint contents, and the solver-produced probe, with no pre-joined diagnosis table shipped."
+    },
+    {
+      "from": "boundary_semantics",
+      "to": "repair",
+      "verdict": "supported",
+      "evidence": "All stochastic-consumption sites (iterator construction, flip draw, dropout) sit in visible planned source, so the ordering rule is testable by probe: restoring RNG or position after DataLoader/iterator construction reproduces the divergence while the code looks correct, exactly the failure mode recorded in the plan. The old_full.pt schema shows where each restored stream belongs, and the per-epoch seeded shuffle makes repositioning derivable from (seed, epoch, consumed batch count) rather than lookup-based.",
+      "shortcut": "No ordering-independent variant passes trajectory equality: late restoration diverges at hidden resume points, and a stateless re-seed-everything redesign breaks the uninterrupted golden-log anchor. The necessary path (restore before first stochastic consumption, fast-forward schedule, reposition without duplicating/skipping samples) remains the only one the grader's equivalence checks accept."
+    },
+    {
+      "from": "repair",
+      "to": "equivalence_check",
+      "verdict": "revised",
+      "evidence": "The environment ships no equivalence artifact and no post-resume log (environment_plan: 'No post-resume log is shipped anywhere'); equivalence can only be established by executing the repaired CLI in both modes and comparing to runs/ref_run.log. I reworded the edge's shortcut_check, which had claimed a 'shipped resumed log' from the buggy code exists — the environment plan and reference_solution_plan both state resumed-run logs are produced by the solver. The edge's support is unchanged; only the stale clause was corrected.",
+      "shortcut": "Corrected statement: the only resumed-run logs obtainable before the fix come from running the buggy code, so none can certify a repair, and no precomputed equivalence result exists in the environment. The repaired CLI executed in both modes against the shipped golden and aborted logs is the sole evidence source, so the destination cannot be reached without executing the repair."
+    },
+    {
+      "from": "equivalence_check",
+      "to": "deliverable",
+      "verdict": "supported",
+      "evidence": "grader_plan recomputes every number by re-executing the documented CLI (uninterrupted_anchor, resume_provenance_and_equivalence, deliverable_matches_fresh_rerun, plus hidden seed/resume-point/chained/early-stop variants), so deliverable artifacts inherit the equivalence guarantee only through a genuine CLI resume carrying the documented 'resume checkpoint=<path as passed> step=137 epoch=5' header; the deliverable node's evidence (a validated-faithful run) is producible solely via the repaired CLI.",
+      "shortcut": "Hand-edited metrics and runs not produced by the documented CLI fail: deliverable_matches_fresh_rerun compares against a verifier-executed resume and resume_provenance_and_equivalence requires the genuine header, so an uninterrupted run copied into runs/resumed_final/ (no resume header) or fabricated metrics.json is rejected. The recorded output-indistinguishability limit applies to genuine replay-route resumes, not to these provenance checks."
+    }
+  ],
+  "edits": [
+    {
+      "op": "replace",
+      "path": "/solver_instructions",
+      "value": "You are on the ML platform team for a manufacturing-QA project. Our finetune jobs for the tile-defect classifier run on a preemptible shared cluster. Since the slim-checkpoint refactor, every preemption-resumed run misbehaves: a loss bump right after restart, an LR level that no longer follows the schedule, a trajectory that drifts away from our pre-refactor golden run, and a best checkpoint/final metric worse than the uninterrupted baseline. Make resume faithful: a run interrupted at any point and then continued with the same configuration must reproduce the uninterrupted run's per-step loss and LR trajectory, best-checkpoint selection, and final validation metric, including resumes of resumed runs. Uninterrupted training behavior must stay unchanged.\n\nWorkspace: the trainer fork is the git repo at /app (history included). Evidence: golden pre-refactor uninterrupted log /app/runs/ref_run.log; the aborted run's log and its slim checkpoint under /app/runs/preempted/; a full-format checkpoint from an earlier experiment at /app/checkpoints/old_full.pt; tile dataset as /app/data/tiles_train.npz and /app/data/tiles_val.npz (X float32 (N,64,64) in [0,1]; y int64 in {0,1,2}: 0=ok, 1=crack, 2=stain).\n\nCLI contract that must keep working: python train.py -c <config> [--resume <ckpt>] [--name <run>] [--stop-after-steps N]; --stop-after-steps N runs N optimizer steps of the current invocation, checkpoints, and exits cleanly (ops-harness preemption simulation). When the Nth step of an invocation completes an epoch, that epoch's end-of-epoch eval and its best/early-stop bookkeeping run before the checkpoint-and-exit, so a resumed run never re-runs an eval for an already-completed epoch; author-chosen verification stop points never coincide with an early-stop trigger. Checkpoint position fields follow this convention: epoch is the 1-based in-progress epoch, batch_in_epoch is the number of optimizer steps already taken in that epoch, global_step = (epoch-1) * steps_per_epoch + batch_in_epoch, and a stop landing on an epoch boundary stores the upcoming epoch with batch_in_epoch 0. Runs use CPU torch with OMP_NUM_THREADS=1 and config-driven seeds; epochs are 1-based in logs; eval runs after every eval_every_epochs epochs; best checkpoint selection monitors val_acc with strict improvement (first occurrence wins ties); metrics.json 'steps' is the run's cumulative optimizer-step count, including steps taken before an interruption for resumed runs; metrics.json final_val_loss and final_val_acc are the val_loss/val_acc of the last eval line the run executed (at the early-stop epoch or at the final epoch).\n\nLog contract (the verifier parses these formats): the run dir runs/<name>/ contains train.log with lines: 'run name=<name> seed=<int>' first; 'resume checkpoint=<path> step=<int> epoch=<int>' when resuming, with <path> logged exactly as passed to --resume; 'step=<g> epoch=<e> lr=<lr:.8e> loss=<loss:.8f>' per optimizer step; 'eval epoch=<e> step=<g> val_loss=<:.8f> val_acc=<:.8f>' per eval; 'best epoch=<e> step=<g> val_acc=<:.8f>' on improvement; 'early_stop epoch=<e> step=<g>' if triggered; 'final step=<g>' at the end. Resumed runs log the steps they execute with continuing global step numbers; graders match step and eval lines by global step/epoch number. metrics.json holds exactly {final_val_loss, final_val_acc, best_val_acc, best_epoch, best_step, steps}; checkpoints are model_final.pth and model_best.pth.\n\nDeliverable: (1) the repaired trainer source under /app, honoring the configs/exp1.yaml schema (seed, epochs, batch_size, eval cadence, optimizer/LR schedule, early_stop patience) so it can be varied through the same schema; (2) a completed resumed run of the shipped aborted run's slim checkpoint under configs/exp1.yaml in /app/runs/resumed_final/ (run with --name resumed_final), all artifacts produced by the CLI — do not hand-edit artifacts. Equivalence is graded by re-executing the CLI on fresh runs with a tight numerical tolerance on per-step losses/LR plus equality of best-step and final metrics, across varied seeds, resume points, and chained resumes. Do not modify anything under runs/ (except creating your own run dirs), checkpoints/, data/, or configs/exp1.yaml — create your own config files for probe runs instead. No network access; do not install packages. Time budget: 14400 seconds.",
+      "reason": "Remove the parenthetical that discloses old_full.pt's eligibility conclusion ('not a valid resume source'), which solver_must_derive[3] reserves for the solver; the mismatch stays discoverable from the checkpoint's embedded run identity/step and from trajectory divergence."
+    },
+    {
+      "op": "replace",
+      "path": "/dependency_graph/edges/4/shortcut_check",
+      "value": "No precomputed equivalence result or shipped post-resume log exists in the environment; the only resumed-run logs obtainable before the fix come from running the buggy code, so none can certify a repair.",
+      "reason": "Align the edge text with environment_plan ('No post-resume log is shipped anywhere'): resumed-run logs are solver-produced, not shipped."
+    },
+    {
+      "op": "replace",
+      "path": "/dependency_graph/nodes/1/evidence",
+      "value": "Golden uninterrupted log runs/ref_run.log and the shipped aborted log runs/preempted/train.log aligned at the resume step against a resumed-run log the solver produces with the documented buggy resume (no post-resume log ships with the environment), interpreted through the state inventory",
+      "reason": "Clarify that the resumed log consumed by symptom attribution is solver-produced, keeping the node evidence consistent with the environment file plan."
+    }
+  ],
+  "changes": [
+    {
+      "location": "/solver_instructions",
+      "reason": "Remove the parenthetical that discloses old_full.pt's eligibility conclusion ('not a valid resume source'), which solver_must_derive[3] reserves for the solver; the mismatch stays discoverable from the checkpoint's embedded run identity/step and from trajectory divergence."
+    },
+    {
+      "location": "dependency_graph",
+      "reason": "Align the edge text with environment_plan ('No post-resume log is shipped anywhere'): resumed-run logs are solver-produced, not shipped."
+    },
+    {
+      "location": "dependency_graph",
+      "reason": "Clarify that the resumed log consumed by symptom attribution is solver-produced, keeping the node evidence consistent with the environment file plan."
+    }
+  ]
+}

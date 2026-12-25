@@ -1,0 +1,20 @@
+# Optional authoring profiles keyed by canonical owner/repository.
+# Profiles are built on the Docker host before the Stage H agent starts.
+repositories:
+  dashs20/CRAP:
+    build_image: true
+    requirements_file: requirements.txt
+    system_packages:
+      - git
+      - libgl1
+      - libglib2.0-0
+      - libxrender1
+      - libxext6
+    required_imports:
+      - build123d
+      - numpy
+      - fastapi
+      - uvicorn
+    required_executables:
+      - git
+    include_git_history: true

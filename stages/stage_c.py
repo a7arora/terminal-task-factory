@@ -2,6 +2,9 @@
 # Reconstructed approximately from the preserved Python 3.14 bytecode.
 
 from __future__ import annotations
+from infra.validation_diagnostics import validation_error_message
+from infra.json_validation import validate_response_schema, validate_checks
+from stages.response_schemas import C_RESPONSE, IDEA
 import asyncio
 import json
 import hashlib
@@ -10,7 +13,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 from .distribution import TopicDraw
-from memory.experience_memory import ExperienceMCPClient
+from memory.lesson_tools import lesson_tool_definitions, call_lesson_tool_async
 from infra.authoring_agent import (
     BoundedAuthoringAgent, REVIEW_COST_LIMIT_USD, REVIEW_TIME_LIMIT_SECONDS,
     REVIEW_URGENT_COST_THRESHOLD_USD, REVIEW_URGENT_ELAPSED_THRESHOLD_SECONDS,
@@ -18,6 +21,7 @@ from infra.authoring_agent import (
 )
 from infra.json_repair_agent import repair_json_output
 from infra.json_response import parse_json_object_response
+from infra.calibration import inject_generator_playbook
 from infra.backends.claude.provider_config import GLM_CLAUDE_CODE_MODEL
 from infra.pipeline_limits import agent_limits, model_token_limit, warning_threshold_fraction
 _LIMITS = agent_limits("C", "idea_review")
@@ -29,15 +33,19 @@ REVIEW_WARNING_COST_THRESHOLD_USD = REVIEW_COST_LIMIT_USD * warning_threshold_fr
 REVIEW_WARNING_ELAPSED_THRESHOLD_SECONDS = REVIEW_TIME_LIMIT_SECONDS * warning_threshold_fraction()
 MODEL_ID = GLM_CLAUDE_CODE_MODEL
 PROMPTS_DIR = (Path(__file__).resolve().parents[1] / 'prompts')
-IDEA_FIELDS = {'category', 'core_challenge', 'difficulty_rationale', 'environment_sketch', 'expected_deliverable', 'feasibility_rationale', 'objective', 'repository_selection', 'risks', 'scenario', 'subcategory', 'title', 'verification_approach'}
-IMMUTABLE_IDEA_FIELDS = ('category', 'subcategory', 'repository_selection')
+from .idea_dependency_graph import validate_edge_audit
+import copy
+
+IDEA_FIELDS = {'category', 'core_challenge', 'difficulty_rationale', 'environment_sketch', 'expected_deliverable', 'feasibility_rationale', 'objective', 'repository_selection', 'risks', 'scenario', 'subcategory', 'title', 'verification_approach', 'solver_must_derive', 'solver_is_told', 'dependency_graph'}
+IMMUTABLE_IDEA_FIELDS = ('category', 'subcategory', 'repository_selection', 'solver_must_derive', 'solver_is_told', 'dependency_graph', 'history_plan')
 
 def _parse_json(text):
     return parse_json_object_response(text, source='Stage C response')
 
-def render_editor_prompt(topic, idea, prior_feedback=None):
+def render_editor_prompt(topic, idea, prior_feedback=None, calibration_version="v1"):
     template = (PROMPTS_DIR / 'stage_c_idea_editor.md').read_text(encoding='utf-8')
-    return template.replace('{{CATEGORY}}', topic.category).replace('{{SUBCATEGORY}}', topic.subcategory).replace('{{IDEA_JSON}}', json.dumps(idea, indent=2, ensure_ascii=False)).replace('{{PRIOR_EDITOR_FEEDBACK}}', (prior_feedback or 'None; this is the first idea for this draw.'))
+    rendered = template.replace('{{CATEGORY}}', topic.category).replace('{{SUBCATEGORY}}', topic.subcategory).replace('{{IDEA_JSON}}', json.dumps(idea, indent=2, ensure_ascii=False)).replace('{{PRIOR_EDITOR_FEEDBACK}}', (prior_feedback or 'None; this is the first idea for this draw.'))
+    return inject_generator_playbook(rendered, calibration_version)
 
 def _response_text(response):
     return "\n".join(
@@ -106,36 +114,52 @@ def _response_block_trace(response):
 
 def _validate_review_text(text, idea):
     result = _parse_json(text)
-    if result.get('decision') not in frozenset({'continue', 'edit', 'restart'}):
-        raise ValueError('Step C decision must be continue, edit, or restart')
-    if (not isinstance(result.get('reasoning'), list) or not isinstance(result.get('edits'), list)):
-        raise ValueError('Step C must return reasoning and edits arrays')
-    if not isinstance(result.get('unresolved_risks'), list):
-        raise ValueError('Step C must return unresolved_risks array')
-    if result['decision'] == 'restart':
-        if (result.get('edited_idea') is not None or result['edits']):
-            raise ValueError('Step C restart must not contain an edited idea or edits')
-        if (not isinstance(result.get('restart_feedback'), str) or not result['restart_feedback'].strip()):
-            raise ValueError('Step C restart requires brief abstract feedback')
+    validate_response_schema(result, C_RESPONSE)
+
+    def check_decision():
+        if result["decision"] == "restart":
+            if result["edits"]:
+                raise ValueError("Step C restart must have empty edits")
+            if not isinstance(result["restart_feedback"], str) or not result["restart_feedback"].strip():
+                raise ValueError("Step C restart requires brief abstract feedback")
+        elif result["restart_feedback"] is not None:
+            raise ValueError("Step C continue/edit must set restart_feedback to null")
+
+    validate_checks([
+        ("$.dependency_audit", lambda: validate_edge_audit(result["dependency_audit"], idea["dependency_graph"])),
+        ("$.decision", check_decision),
+    ])
+    if any(item["verdict"] == "blocked" for item in result["dependency_audit"]) and result["decision"] != "restart":
+        raise ValueError("Step C must restart when any dependency edge is unsupported or bypassable")
+    if result["decision"] == "restart":
+        result["edited_idea"] = None
+        result["changes"] = []
         return result
-    edited = result.get('edited_idea')
-    if (not isinstance(edited, dict) or set(edited) != IDEA_FIELDS):
-        raise ValueError('Step C must return a complete idea object with the required fields')
-    changed_fields = [field for field in IMMUTABLE_IDEA_FIELDS if edited.get(field) != idea.get(field)]
-    if changed_fields:
-        field_list = ', '.join(changed_fields)
-        feedback = (('Step C changed fixed field(s): ' + field_list) + '. Start from a fresh idea in the same sampled category and subcategory, and keep its category, subcategory, and repository selection unchanged.')
-        result['decision'] = 'restart'
-        result['reasoning'] = [*result['reasoning'], (('Step C changed fixed field(s): ' + field_list) + '; the workflow will restart idea generation.')]
-        result['edits'] = []
-        result['edited_idea'] = None
-        result['restart_feedback'] = feedback
-        return result
-    if result.get('restart_feedback') is not None:
-        raise ValueError('Step C continue/edit must set restart_feedback to null')
+
+    edited = copy.deepcopy(idea)
+    changes = []
+    seen = set()
+    for edit in result["edits"]:
+        field = edit["field"]
+        if field in IMMUTABLE_IDEA_FIELDS:
+            raise ValueError(f"Step C cannot replace fixed idea field: {field}; restart instead")
+        if field not in IDEA_FIELDS or field not in idea:
+            raise ValueError(f"Step C replacement must name an existing idea field: {field}")
+        if field in seen:
+            raise ValueError(f"Step C may replace each idea field only once: {field}")
+        if edit["value"] == idea[field]:
+            raise ValueError(f"Step C replacement must change the field: {field}")
+        seen.add(field)
+        edited[field] = copy.deepcopy(edit["value"])
+        changes.append({"location": field, "reason": edit["reason"]})
+    validate_response_schema(edited, IDEA)
+    if result["decision"] == "edit" and not changes:
+        raise ValueError("Step C edit requires at least one change")
+    result["edited_idea"] = edited
+    result["changes"] = changes
     return result
 
-async def review_idea(topic, idea, prior_feedback=None, *, progress=None, transcript_path=None):
+async def review_idea(topic, idea, prior_feedback=None, *, progress=None, transcript_path=None, calibration_version="v1"):
     review_id = uuid.uuid4().hex
     trace_path = Path(transcript_path).parent / 'model-trace.jsonl' if transcript_path is not None else None
     summary_path = Path(transcript_path).parent / 'model-trace-summary.json' if transcript_path is not None else None
@@ -208,11 +232,11 @@ async def review_idea(topic, idea, prior_feedback=None, *, progress=None, transc
                 f"{item.get('classification')}; blocks={item.get('block_types')}; "
                 f"usage={item.get('usage')}", flush=True,
             )
-    prompt = render_editor_prompt(topic, idea, prior_feedback)
+    prompt = render_editor_prompt(topic, idea, prior_feedback, calibration_version)
     system = (
-        f'You are the independent Step C concept editor. Browse prior card previews across topics and inspect relevant cards. '
+        f'You are the independent Step C concept editor. Use get_transferable_lessons(query, count) for relevant lessons or get_random_transferable_lessons(count) for exploration. '
         'Apply transferable design lessons only when supported by this idea; do not copy prior tasks. '
-        'Cards are guidance, not requirements. Follow the concept-review rubric and return JSON only. '
+        'Each call returns individual lessons, at most 20. Lessons are guidance, not requirements. Follow the concept-review rubric and return JSON only. '
         f'This single review has a ${REVIEW_COST_LIMIT_USD:.2f} spend ceiling and a {REVIEW_TIME_LIMIT_SECONDS // 60}-minute hard deadline. Check budget_status and '
         f'time_remaining when useful. If estimated spend reaches ${REVIEW_URGENT_COST_THRESHOLD_USD:.2f} '
         f'or elapsed time reaches {REVIEW_URGENT_ELAPSED_THRESHOLD_SECONDS // 60} minutes, stop researching and generate the complete valid JSON result immediately. '
@@ -226,7 +250,7 @@ async def review_idea(topic, idea, prior_feedback=None, *, progress=None, transc
         agent_dir, "stage_c", max_cost_usd=REVIEW_COST_LIMIT_USD,
         timeout_seconds=REVIEW_TIME_LIMIT_SECONDS, max_output_tokens=model_token_limit("C", "idea_review"),
         max_tool_calls=None,
-        reasoning_effort="low",
+        reasoning_effort="high",
         urgent_after_cost_usd=REVIEW_URGENT_COST_THRESHOLD_USD,
         urgent_after_seconds=REVIEW_URGENT_ELAPSED_THRESHOLD_SECONDS,
         progress=progress,
@@ -237,18 +261,10 @@ async def review_idea(topic, idea, prior_feedback=None, *, progress=None, transc
         record_trace(event)
 
     async def run_initial_review():
-        async with ExperienceMCPClient() as experience:
-            tools = experience.anthropic_tools()
-
-            async def call_experience_tool(name, arguments):
-                output, metadata = await experience.call(name, arguments)
-                return output, {"server": "experience_memory", **metadata}
-
-            initial_result = await agent.run(
-                prompt, system, tools, call_experience_tool,
-                trace_callback=record_model_trace,
-            )
-            return initial_result
+        return await agent.run(
+            prompt, system, lesson_tool_definitions(), call_lesson_tool_async,
+            trace_callback=record_model_trace,
+        )
 
     initial = await asyncio.wait_for(run_initial_review(), timeout=max(0.1, agent.remaining_time()))
     text = str(initial.get("text", ""))
@@ -277,8 +293,8 @@ async def review_idea(topic, idea, prior_feedback=None, *, progress=None, transc
             except OSError as exc:
                 print(f"Stage C could not save validation diagnostics to {debug_path}: {exc}", flush=True)
         text, result, repair = await repair_json_output(
-            stage="Stage C", original_prompt=prompt, invalid_output=text,
-            validation_error=f'{type(first_error).__name__}: {first_error}',
+            stage="Stage C", origin_result=initial, original_prompt=prompt, invalid_output=text,
+            validation_error=validation_error_message(first_error, initial),
             validator=lambda repaired: _validate_review_text(repaired, idea),
             output_dir=agent.output_dir / "json-repair-agent", progress=progress,
             trace_callback=record_model_trace,
@@ -303,6 +319,7 @@ async def review_idea(topic, idea, prior_feedback=None, *, progress=None, transc
     )
     result['model_id'] = MODEL_ID
     result['model_outputs_transcript'] = str((agent.output_dir / 'model-outputs.jsonl').resolve())
+    result['model_wire_trace'] = str((agent.output_dir / 'model-wire-trace.jsonl').resolve())
     cache = getattr(usage, 'cache_creation', None)
     result['usage'] = {
         'input_tokens': getattr(usage, 'input_tokens', 0),
